@@ -80,3 +80,10 @@ create policy "cliente envia pedido" on public.pedidos_online for insert to anon
   with check (importado = false and recusado = false and exists (select 1 from public.cardapio c where c.owner = loja and coalesce((c.dados->>'aberta')::boolean, true)));
 create policy "dona le pedidos" on public.pedidos_online for select to authenticated using (loja = auth.uid());
 create policy "dona marca pedidos" on public.pedidos_online for update to authenticated using (loja = auth.uid()) with check (loja = auth.uid());
+
+-- Permissões de acesso (necessárias em projetos novos do Supabase)
+grant select, insert, update on public.registros to authenticated;
+grant select on public.cardapio to anon, authenticated;
+grant insert, update on public.cardapio to authenticated;
+grant insert on public.pedidos_online to anon, authenticated;
+grant select, update on public.pedidos_online to authenticated;
