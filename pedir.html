@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bia Gourmet · Faça seu pedido</title>
+<meta name="description" content="Cardápio de bolos de pote da Bia Gourmet">
+<meta name="theme-color" content="#F7F3F5">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta property="og:title" content="Bia Gourmet · Faça seu pedido">
+<meta property="og:description" content="Escolha seus bolos de pote e envie o pedido.">
+<meta property="og:image" content="icons/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="styles.css">
+<style>
+:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}[hidden]{display:none!important}
+.loja { max-width: 640px; margin: 0 auto; padding-block: 18px 140px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 18px; }
+.loja-h { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; }
+.loja-h img { width: 132px; height: 132px; border-radius: 50%; box-shadow: 0 6px 24px rgba(90,58,45,.18); }
+.loja-h h1 { font-family: var(--font-display); font-size: 26px; margin: 6px 0 0; }
+.loja-h p { margin: 0; color: var(--muted); max-width: 40ch; }
+.sabor { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 10px; align-items: center; }
+.sabor .foto { width: 96px; height: 96px; border-radius: 12px; object-fit: cover; background: var(--cocoa-soft); display: grid; place-items: center; color: var(--cocoa); font-weight: 700; font-size: 22px; }
+.sabor .info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sabor .info b { font-size: 16px; }
+.sabor .info small { color: var(--muted); font-size: 13px; }
+.sabor .linha { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.sabor .preco { font-family: var(--font-display); font-weight: 700; font-size: 18px; font-variant-numeric: tabular-nums; }
+.sabor.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.barra { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-top: 1px solid var(--line);
+  padding: 12px max(16px, env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.barra-in { max-width: 640px; margin: 0 auto; display: flex; align-items: center; gap: 12px; }
+.barra-in span { flex: 1; display: flex; flex-direction: column; }
+.barra-in small { color: var(--muted); font-size: 12.5px; }
+.barra-in b { font-family: var(--font-display); font-size: 22px; font-variant-numeric: tabular-nums; }
+.barra-in .btn { min-height: 50px; padding: 0 22px; font-size: 16px; border-radius: 14px; }
+.ok-box { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 30px 10px; }
+.ok-box svg { width: 56px; height: 56px; color: var(--ok); }
+.ok-box h2 { font-family: var(--font-display); margin: 0; }
+</style>
+<script src="config.js"></script>
+</head>
+<body>
+<main class="loja" id="loja">
+  <div class="loja-h"><img src="icons/logo-240.png" alt="Bia Gourmet" width="240" height="240"><h1>Faça seu pedido</h1><p id="recado">Carregando o cardápio…</p></div>
+</main>
+<div class="toast" id="toast" hidden role="status"></div>
+<script src="loja.js"></script>
+</body>
+</html>
