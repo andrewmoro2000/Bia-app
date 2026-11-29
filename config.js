@@ -1,6 +1,6 @@
-/* Preencha com os dados do seu projeto Supabase (Settings → API).
-   A "anon key" é pública: pode ficar aqui. Os dados ficam protegidos pelo login. */
+/* Projeto Supabase da Bia Gourmet (Settings → API).
+   A chave "publishable" é pública: pode ficar aqui. Os dados ficam protegidos pelo login. */
 window.BIA_SUPABASE = {
-  url: '',
-  key: ''
+  url: 'https://faldnzgtudzkrtieuhgv.supabase.co',
+  key: 'sb_publishable_BAQ9t4joCY-QGFywpMJEOA_rFG_5QkT'
 };
