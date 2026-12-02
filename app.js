@@ -647,7 +647,7 @@ function vProdutos() {
     const u = p.compras[0], menor = p.compras.reduce((m, x) => x.unit < m.unit ? x : m, p.compras[0]);
     return `<button class="row" data-act="hist-prod" data-id="${esc(p.chave)}"><span class="main"><span class="t">${esc(p.nome)}${u.demo ? '<span class="demo-tag">exemplo</span>' : ''}</span>
       <span class="s">Última: ${brl(u.unit)}/${esc(u.unidade)} · ${esc(u.local || 'local não informado')} · ${dataCurta(u.data)}</span>
-      <span class="s">${p.compras.length} ${p.compras.length === 1 ? 'compra' : 'compras'}${menor !== u ? ` · menor preço ${brl(menor.unit)} em ${esc(menor.local || '—')}` : ''}</span></span>${I.chev}</button>`;
+      <span class="s">${p.compras.length} ${p.compras.length === 1 ? 'compra' : 'compras'}${menor !== u ? ` · menor preço ${brl(menor.unit)} em ${esc(menor.local || '—')}` : ''}</span>${idealChip(p.nome)}</span>${I.chev}</button>`;
   }).join('')}</div>` : `<div class="empty"><b>${q ? 'Nada encontrado' : 'Nenhum produto ainda'}</b><p>Registre as compras em Finanças → Compras, com o valor de cada produto.</p></div>`;
   return { title: 'Preços', back: voltar, html, fab: ['nova-compra', 'Compra', 'Nova compra'], mount() { ligarBusca('#buscaProd', v => { ui.buscaProd = v; }); } };
 }
@@ -1193,6 +1193,12 @@ function formCompra(id, preset) {
       const it = ler(r), h = it.produto ? historicoDe(it.produto, orig && orig.id) : [];
       let t = '';
       if (it.valor) t += `<span>${brl(precoUnit(it))} por ${esc(it.unidade)}</span>`;
+      const pi = it.produto && precoIdeal(it.produto);
+      if (pi) {
+        const est0 = itemPorNome(it.produto), fx = est0 ? converter(1, it.unidade, est0) : (it.unidade === pi.unidade ? 1 : null), fi = est0 ? converter(1, pi.unidade, est0) : 1;
+        const meu = it.valor && fx && fi ? Math.round(precoUnit(it) / fx * fi) : null, dif = meu != null ? meu - pi.valor : 0;
+        t += `<span><button type="button" class="ideal-chip" data-hist>${I.hist}Ideal ${brl(pi.valor)}/${esc(pi.unidade)}</button>${meu != null ? (dif > 0 ? ` <em class="down">${brl(dif)} acima do ideal</em>` : ' <em class="up">no preço ideal ou abaixo</em>') : ''}</span>`;
+      }
       if (h.length) {
         const u = h[0], dif = it.valor && u.unidade === it.unidade ? precoUnit(it) - u.unit : 0;
         t += `<span>Última vez: <b>${brl(u.unit)}/${esc(u.unidade)}</b> em ${esc(u.local || '—')} (${dataCurta(u.data)})${dif ? ` <em class="${dif > 0 ? 'down' : 'up'}">${dif > 0 ? 'mais caro' : 'mais barato'} ${brl(Math.abs(dif))}</em>` : ''}</span>
@@ -1214,7 +1220,8 @@ function formCompra(id, preset) {
         cv.hidden = true; cv.dataset.k = '';
         if (est && entra != null && unidN(it.unidade) !== est.unidade) t += `<span class="up">Entra no estoque: ${esc(qtdEst(entra, est.unidade))}</span>`;
       }
-      $('.cp-hint', r).innerHTML = t;
+      const hintEl = $('.cp-hint', r);
+      if (hintEl._t !== t) { hintEl.innerHTML = t; hintEl._t = t; }
       const hb = $('.cp-hist', r); if (!hb.hidden) hb.innerHTML = h.map(linhaHist).join('');
     };
     const total = () => { $('#cTotal', root).textContent = brl($$('.cp-row', box).reduce((s, r) => s + ler(r).valor, 0)); };
@@ -1896,7 +1903,7 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 60000);
 
 /* ================= início ================= */
-const VERSAO = '3.0.2';
+const VERSAO = '3.1.0';
 function iniciar() {
   montarCasca();
   ui._dia = hoje();

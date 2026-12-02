@@ -514,3 +514,7 @@ ol.passos .pill svg { width: 12px; height: 12px; }
 .cp-conv small { color: var(--muted); font-size: 12px; }
 .cp-conv-in { display: flex; align-items: center; gap: 8px; }
 .cp-conv-in input { width: 110px !important; }
+
+.ideal-chip { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; margin-top: 3px; padding: 4px 9px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent); background: var(--ok-soft); color: var(--ok); font-size: 12.5px; font-weight: 700; cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ideal-chip svg { width: 13px; height: 13px; }
+.kpi .n small { font-size: 14px; font-weight: 600; opacity: .8; }

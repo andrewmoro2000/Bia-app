@@ -175,7 +175,7 @@ function vEstoque() {
     const p = precoItem(i), st = statusItem(i);
     return `<button class="row" data-act="edit-estoque" data-id="${i.id}"><span class="ico">${i.categoria === 'Embalagem' ? I.box : I.cart}</span>
       <span class="main"><span class="t">${esc(i.nome)}${i.demo ? '<span class="demo-tag">exemplo</span>' : ''}</span>
-      <span class="s">${i.minimo ? 'Mínimo ' + esc(qtdEst(i.minimo, i.unidade)) : 'Sem mínimo'}${p ? ' · ' + brl(p) + '/' + esc(i.unidade) : ''}</span></span>
+      <span class="s">${i.minimo ? 'Mínimo ' + esc(qtdEst(i.minimo, i.unidade)) : 'Sem mínimo'}</span>${idealChip(i.nome)}</span>
       <span class="end"><span class="v">${esc(qtdEst(i.qtd || 0, i.unidade))}</span>${st.map(([c, t]) => `<span class="pill ${c}">${t}</span>`).join('')}</span></button>`;
   }).join('')}</div>` : `<div class="empty">${I.box}<b>${q || f !== 'todos' ? 'Nada aqui' : 'Estoque vazio'}</b><p>Cadastre os ingredientes e embalagens que vocês têm. Cada compra registrada também entra no estoque sozinha.</p></div>`;
   return { title: 'Estoque', back: voltar, html, fab: ['novo-estoque', 'Item', 'Novo item no estoque'], mount() { ligarBusca('#buscaEst', v => { ui.buscaEst = v; }); } };
@@ -201,7 +201,7 @@ function linhaNec(n) {
   const cls = !n.cadastrado ? 'warn' : n.falta > 0 ? 'bad' : 'ok';
   const st = !n.cadastrado ? 'Não está no estoque' : n.semConv ? 'Medida sem conversão' : n.falta > 0 ? 'Falta ' + qtdEst(n.falta, n.unidade) : 'Tem';
   return `<div class="row nec"><span class="main"><span class="t">${esc(n.nome)}</span>
-    <span class="s">Precisa ${esc(n.item ? qtdEst(n.precisa, n.unidade) : qtdTexto(n.precisa, n.unidade))}${n.tem != null ? ' · tem ' + esc(qtdEst(n.tem, n.unidade)) : ''}</span></span>
+    <span class="s">Precisa ${esc(n.item ? qtdEst(n.precisa, n.unidade) : qtdTexto(n.precisa, n.unidade))}${n.tem != null ? ' · tem ' + esc(qtdEst(n.tem, n.unidade)) : ''}</span>${idealChip(n.nome)}</span>
     <span class="end"><span class="pill ${cls}">${esc(st)}</span>${!n.cadastrado ? `<button class="link" data-act="novo-estoque" data-id="${esc(n.nome)}" data-u="${esc(n.unidade)}">Cadastrar</button>` : ''}</span></div>`;
 }
 
@@ -241,7 +241,7 @@ function vListaCompras() {
   }
   html += `<div class="kpis"><div class="kpi hero"><span class="l">Estimativa da compra</span><span class="n">${brl(total)}</span><span class="d">${linhas.length} itens · pelo último preço pago${linhas.some(l => l.estimado == null) ? ' (alguns sem preço)' : ''}</span></div></div>
     <div class="list">${linhas.map(l => `<label class="row"><input type="checkbox" class="chk" data-act="lista-check" data-id="${esc(l.k)}" ${checks[l.k] ? 'checked' : ''}>
-      <span class="main"><span class="t ${checks[l.k] ? 'feito' : ''}">${esc(l.nome)}</span><span class="s">${esc(l.motivo)}${l.onde ? ' · última vez no ' + esc(l.onde) : ''}</span></span>
+      <span class="main"><span class="t ${checks[l.k] ? 'feito' : ''}">${esc(l.nome)}</span><span class="s">${esc(l.motivo)}${l.onde ? ' · última vez no ' + esc(l.onde) : ''}</span>${idealChip(l.nome)}</span>
       <span class="end"><b class="num">${esc(qtdEst(l.comprar, l.unidade))}</b>${l.estimado != null ? `<span class="s">~${brl(l.estimado)}</span>` : ''}</span></label>`).join('')}</div>
     <div class="form-actions"><button class="btn primary block" data-act="lista-registrar" ${marcados.length ? '' : 'disabled'}>${I.check}Registrar compra dos ${marcados.length || ''} itens marcados</button>
     <a class="btn wa block" href="https://wa.me/?text=${encodeURIComponent('Lista de compras · ' + ajustes().empresa + '\n\n' + linhas.map(l => '▢ ' + l.nome + ': ' + qtdEst(l.comprar, l.unidade)).join('\n'))}" target="_blank" rel="noopener">${I.wa}Mandar lista no WhatsApp</a></div>
@@ -266,7 +266,7 @@ function formEstoque(id, preset = {}) {
     <div class="fld"><label for="es-custo">Quanto pagou</label><div class="preco-row">${moneyInp('es-custo', 'custo', it.custoRef ? it.custoRef.valor : it.custo)}<span>por</span>
       <input name="custoQtd" inputmode="decimal" value="${esc(it.custoRef ? fmtQtd(it.custoRef.qtd, 'g') : '1')}" aria-label="Quantidade">
       <select name="custoPor" aria-label="Unidade do preço">${opts(UNID_ESTOQUE, it.custoRef ? it.custoRef.por : it.unidade)}</select></div>
-      <span class="hint" id="esPrecoHint">${u ? 'As compras registradas têm prioridade sobre este preço.' : 'Ex.: R$ 18,90 por 1 pacote. Se o pacote não é a unidade de controle, adicione a conversão abaixo (1 pacote = 500 g).'}</span></div>
+      ${orig ? idealChip(orig.nome) : ''}<span class="hint" id="esPrecoHint">${u ? 'As compras registradas têm prioridade sobre este preço.' : 'Ex.: R$ 18,90 por 1 pacote. Se o pacote não é a unidade de controle, adicione a conversão abaixo (1 pacote = 500 g).'}</span></div>
     ${u ? `<div class="note"><div>Última compra: <b>${brl(u.unit)}/${esc(u.unidade)}</b> no ${esc(u.local || '—')} (${dataCurta(u.data)})${p ? ` · ${brl(p)} por ${esc(it.unidade)}` : ''}</div></div>` : ''}
     <div class="fld"><span class="lbl">Conversões de medida</span><div class="items" id="convs">${(it.conv || []).map(convRow).join('')}</div>
       <button type="button" class="btn soft" id="addConv">${I.plus}Adicionar conversão</button>
@@ -505,3 +505,67 @@ carregarExemplo = function () {
   if (pre && bri) put('fabricacoes', { data: addDias(h, 3), nome: '', status: 'planejada', demo: true, obs: '',
     itens: [{ fichaId: pre.id, vezes: 2 }, { fichaId: bri.id, vezes: 1 }], extras: [{ nome: 'Potes 250 ml com tampa', qtd: 32, unidade: 'un' }, { nome: 'Etiquetas', qtd: 32, unidade: 'un' }] });
 };
+
+
+/* ================= preço ideal de compra ================= */
+const DIAS_IDEAL = 180;
+function comprasDoItem(nome) {
+  const item = itemPorNome(nome), base = item ? item.nome : nome;
+  const cs = Object.values(historicoProdutos()).filter(p => nomeParecido(p.nome, base)).flatMap(p => p.compras.map(x => Object.assign({ produto: p.nome }, x)));
+  cs.sort((x, y) => (x.data < y.data ? 1 : x.data > y.data ? -1 : 0));
+  if (item) cs.forEach(x => { const f = converter(1, x.unidade, item); x.porEst = f ? x.unit / f : null; });
+  return { item, cs };
+}
+/* menor preço pago nos últimos 6 meses, mostrado na embalagem da última compra */
+function precoIdeal(nome) {
+  const { item, cs } = comprasDoItem(nome);
+  if (!cs.length) return null;
+  const recentes = cs.filter(x => diffDias(hoje(), x.data) <= DIAS_IDEAL), base = recentes.length ? recentes : cs;
+  const un = cs[0].unidade;
+  if (item) {
+    const cands = base.filter(x => x.porEst != null), f = converter(1, un, item);
+    if (cands.length && f) {
+      const best = cands.reduce((m, x) => x.porEst < m.porEst ? x : m);
+      return { valor: Math.round(best.porEst * f), unidade: un, data: best.data, local: best.local, n: cs.length, nome: item.nome };
+    }
+  }
+  const cands = base.filter(x => x.unidade === un);
+  const best = cands.reduce((m, x) => x.unit < m.unit ? x : m);
+  return { valor: best.unit, unidade: un, data: best.data, local: best.local, n: cs.length, nome: item ? item.nome : nome };
+}
+function idealChip(nome) {
+  const pi = nome && precoIdeal(nome);
+  if (!pi) return '';
+  return `<span class="ideal-chip" role="button" tabindex="0" data-act="ver-ideal" data-id="${esc(nome)}" aria-label="Ver histórico de preços de ${esc(pi.nome)}">${I.hist}Ideal ${brl(pi.valor)}/${esc(pi.unidade)}</span>`;
+}
+function verHistoricoIdeal(nome) {
+  const { item, cs } = comprasDoItem(nome);
+  const pi = precoIdeal(nome);
+  if (!cs.length || !pi) { toast('Ainda não há compras registradas deste produto'); return; }
+  const un = pi.unidade, f = item ? converter(1, un, item) : null;
+  const naEmb = x => item && x.porEst != null && f ? Math.round(x.porEst * f) : (x.unidade === un ? x.unit : null);
+  const vals = cs.map(naEmb).filter(v => v != null);
+  const media = vals.length ? Math.round(vals.reduce((s, v) => s + v, 0) / vals.length) : null;
+  const ult = naEmb(cs[0]);
+  const por100 = item && ['g', 'ml'].includes(item.unidade);
+  abrirFolha(pi.nome, `<div class="kpis">
+      <div class="kpi hero"><span class="l">Preço ideal de compra</span><span class="n">${brl(pi.valor)} <small>por ${esc(un)}</small></span>
+        <span class="d">Menor preço pago nos últimos 6 meses · ${esc(pi.local || 'local não informado')}, ${dataCurta(pi.data)}</span></div>
+      <div class="kpi"><span class="l">Última compra</span><span class="n">${ult != null ? brl(ult) : '—'}</span><span class="d">${esc(cs[0].local || '—')} · ${dataCurta(cs[0].data)}${ult != null && ult > pi.valor ? ` · <span class="down">+${brl(ult - pi.valor)}</span>` : ''}</span></div>
+      <div class="kpi"><span class="l">Preço médio</span><span class="n">${media != null ? brl(media) : '—'}</span><span class="d">${cs.length} ${cs.length === 1 ? 'compra' : 'compras'}</span></div></div>
+    <section class="sec"><div class="sec-h"><h2>Histórico de compras</h2><span class="eyebrow">por ${esc(un)}</span></div>
+    <div class="list">${cs.map(x => {
+      const v = naEmb(x), acima = v != null && v > pi.valor;
+      return `<button class="row" data-act="edit-compra" data-id="${x.compraId}"><span class="main"><span class="t">${dataCurta(x.data)} · ${esc(x.local || 'local não informado')}</span>
+        <span class="s">${esc(fmtQtd(x.qtd, 'unidade'))} ${esc(x.unidade)} · pagou ${brl(x.valor)}${por100 && x.porEst != null ? ` · ${brl(x.porEst * 100)} a cada 100 ${esc(item.unidade)}` : ''}</span></span>
+        <span class="end"><span class="v">${v != null ? brl(v) : brl(x.unit) + '/' + esc(x.unidade)}</span>${v != null ? (v === pi.valor ? '<span class="pill ok">Ideal</span>' : acima ? `<span class="pill">+${brl(v - pi.valor)}</span>` : '') : ''}</span></button>`;
+    }).join('')}</div></section>`);
+}
+verHistoricoProduto = function (chave) { const p = historicoProdutos()[chave]; if (p) verHistoricoIdeal(p.nome); };
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act="ver-ideal"]'); if (!el) return;
+  e.preventDefault();
+  const id = el.dataset.id;
+  if (el.closest('#sheet')) { sheetOnClose = () => verHistoricoIdeal(id); fecharFolha(); } else verHistoricoIdeal(id);
+});
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.ideal-chip')) { e.preventDefault(); e.target.click(); } });
