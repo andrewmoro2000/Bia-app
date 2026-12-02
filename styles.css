@@ -458,3 +458,47 @@ ol.passos .pill svg { width: 12px; height: 12px; }
 .card-actions .btn svg { flex-shrink: 0; }
 .conf-cta .chev { width: 18px; height: 18px; flex-shrink: 0; }
 .conf-cta > svg:first-child { width: 30px; height: 30px; }
+
+/* ---------- v3: estoque e fabricações ---------- */
+.fab-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 36px; gap: 8px; align-items: center; background: var(--surface-2); padding: 10px; border-radius: 12px; }
+.ext-row { display: grid; grid-template-columns: minmax(0, 1fr) 70px 36px; gap: 8px; background: var(--surface-2); padding: 10px; border-radius: 12px; }
+.ext-row [name=xnome] { grid-column: 1 / -1; }
+.ext-row [name=xun] { grid-column: 2 / 3; }
+.ext-row [name=xqtd] { grid-column: 1 / 2; grid-row: 2; }
+.ext-row .rm { grid-column: 3; grid-row: 2; }
+.conv-row { display: grid; grid-template-columns: auto minmax(0, 1.4fr) auto minmax(0, .8fr) minmax(0, .9fr) 32px; gap: 6px; align-items: center; background: var(--surface-2); padding: 8px 10px; border-radius: 12px; font-weight: 600; color: var(--muted); }
+.comp-row { display: grid; grid-template-columns: minmax(0, 1fr) 36px; gap: 8px; background: var(--surface-2); padding: 10px; border-radius: 12px; }
+.comp-sub { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
+.comp-sub > span { display: flex; align-items: center; gap: 8px; }
+.comp-sub[data-tipo="ficha"] .item-q, .comp-sub[data-tipo="item"] .ficha-q { display: none; }
+.comp-sub input { width: 72px !important; text-align: center; }
+.comp-sub select { width: auto !important; flex: 1; }
+:is(.fab-row, .ext-row, .conv-row, .comp-row) :is(input, select) {
+  width: 100%; min-width: 0; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 10px 11px; font-size: 16px; outline: none; -webkit-appearance: none; appearance: none;
+}
+:is(.fab-row, .ext-row, .conv-row, .comp-row) :is(input, select):focus { border-color: var(--accent); }
+:is(.ext-row, .conv-row, .comp-row) select {
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 15px) 52%, calc(100% - 10px) 52%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 24px;
+}
+.conv-row :is(input, select) { padding: 9px 8px; font-size: 15px; }
+.fab-row .stepper input { width: 38px; }
+:is(.fab-row, .ext-row, .conv-row, .comp-row) .rm { border: 0; background: none; color: var(--muted); display: grid; place-items: center; height: 42px; }
+:is(.fab-row, .ext-row, .conv-row, .comp-row) .rm svg { width: 18px; height: 18px; }
+.day-mini { width: 46px; height: 50px; flex-shrink: 0; border-radius: 12px; background: var(--accent-soft); color: var(--accent); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
+.day-mini small { font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+.day-mini b { font-family: var(--font-display); font-size: 20px; }
+.day-mini.ok { background: var(--ok-soft); color: var(--ok); }
+.day-mini.late { background: var(--bad-soft); color: var(--bad); }
+.fab-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.fab-card h2 { display: flex; align-items: center; gap: 8px; }
+.fab-card h2 svg { width: 20px; height: 20px; color: var(--accent); }
+.fab-body { display: flex; align-items: center; gap: 12px; border: 0; background: none; padding: 0; text-align: left; width: 100%; }
+.fab-body .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fab-body .t { font-weight: 600; }
+.fab-body .s { font-size: 13px; color: var(--muted); }
+.fab-body .chev { width: 16px; height: 16px; color: var(--muted); }
+.row.nec .end { align-items: flex-end; }
+.row .main .pill { align-self: flex-start; margin-top: 2px; }
+.card-actions .pill { margin-left: 2px; }
+.empty > svg { width: 44px; height: 44px; color: var(--accent); }
