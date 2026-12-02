@@ -311,7 +311,7 @@ function render() {
   document.body.classList.toggle('modo-guia', modo === 'guia');
   document.body.classList.toggle('modo-livre', !!modo);
   $('#topIn').innerHTML = (r.back ? `<button class="back" data-act="${r.back[0]}">${I.left}<span>${r.back[1]}</span></button>` : '') +
-    (r.logo ? logoImg('top-logo') : '') + `<h1>${esc(r.title)}</h1>` + (modo ? '' : syncBadge());
+    (r.logo ? logoImg('top-logo') : '') + `<h1>${esc(r.title)}</h1>` + (modo ? '' : syncBadge() + botaoAssistente());
   $('#main').innerHTML = r.html;
   const fab = $('#fab');
   fab.hidden = !r.fab;
@@ -351,6 +351,7 @@ function vInicio() {
   const prox = list('pedidos').filter(p => ['novo', 'producao'].includes(p.status) && p.entrega && diffDias(p.entrega, h) <= 2);
   const potesProx = prox.reduce((s, p) => s + potes(p), 0);
   html += `<button class="conf-cta" data-act="conf-on">${I.chef}<span><b>Ativar modo confeiteira</b><small>${potesProx ? `${potesProx} potes para produzir até ${DIAS[parseYmd(addDias(h, 2)).getDay()]}` : 'Veja o que produzir e siga as receitas passo a passo'}</small></span>${I.chev}</button>`;
+  html += `<button class="conf-cta soft" data-act="assistente">${I.mic}<span><b>Falar com o assistente</b><small>“Comprei 2 latas de leite condensado” · “Tirar abacaxi do cardápio”</small></span>${I.chev}</button>`;
   html += cardFabricacaoInicio();
   html += cardMeta(mesAtual(), r);
   html += `<section class="sec"><div class="sec-h"><h2>Cobrar e avisar</h2><button class="link" data-act="tab" data-id="cobrar">Ver todas</button></div>`;
@@ -571,7 +572,7 @@ function abrev(c) { const v = c / 100; return Math.abs(v) >= 1000 ? (v / 1000).t
 
 /* ================= Mais ================= */
 function vMais() {
-  const subs = { clientes: vClientes, sabores: vSabores, sync: vSync, empresa: vEmpresa, backup: vBackup, fichas: vFichas, produtos: vProdutos, loja: vLoja, estoque: vEstoque, fabricacoes: vFabricacoes, lista: vListaCompras };
+  const subs = { clientes: vClientes, sabores: vSabores, sync: vSync, empresa: vEmpresa, backup: vBackup, fichas: vFichas, produtos: vProdutos, loja: vLoja, estoque: vEstoque, fabricacoes: vFabricacoes, lista: vListaCompras, custos: vCustos, ia: vIA };
   if (subs[ui.sub]) return subs[ui.sub]();
   const item = (id, ic, t, s) => `<button class="row" data-act="ir-sub" data-id="${id}"><span class="ico">${ic}</span><span class="main"><span class="t">${t}</span><span class="s">${s}</span></span>${I.chev}</button>`;
   const temDemo = TIPOS.some(t => list(t).some(r => r.demo));
@@ -588,8 +589,10 @@ function vMais() {
     ${item('estoque', I.box, 'Estoque', (() => { const n = list('estoque').filter(i => statusItem(i).length).length; return list('estoque').length + ' itens' + (n ? ' · ' + n + ' acabando ou vencendo' : ''); })())}
     ${item('fabricacoes', I.factory, 'Fabricações', (() => { const f = fabsPlanejadas()[0]; return f ? 'Próxima: ' + dataCurta(f.data) + ' · ' + resumoFab(f) : 'Marque o dia e as receitas'; })())}
     ${item('lista', I.list, 'Lista de compras', 'O que falta comprar para fabricar')}
+    ${item('custos', I.financas, 'Gás, luz e gasolina', (() => { const r = rateioPote(); return r ? brl(r) + ' por pote de custos indiretos' : 'Custos indiretos divididos por pote'; })())}
   </div>
   <div class="list">
+    ${item('ia', I.spark, 'Assistente e inteligência artificial', cfg.iaOk && !cfg.iaOff ? 'Inteligência artificial ligada' : 'Comandos por voz · ligar a IA')}
     ${item('loja', I.store, 'Pedidos pelo link', 'Link para as clientes pedirem sozinhas')}
     ${item('empresa', I.pix, 'Empresa, Pix e mensagens', 'Chave Pix, lembretes e textos de cobrança')}
     ${item('sync', I.hist, 'Sincronização', cfg.session ? 'Conectado como ' + esc(cfg.session.email) : 'Dados só neste aparelho')}
@@ -1333,7 +1336,7 @@ function compRow(c) {
       ${est.length ? `<optgroup label="Estoque">${est.map(x => `<option value="e:${x.id}" ${v === 'e:' + x.id ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</optgroup>` : ''}</select>
     <button type="button" class="rm" data-rm aria-label="Remover">${I.x}</button>
     <div class="comp-sub" data-tipo="${c.tipo === 'ficha' ? 'ficha' : 'item'}">
-      <span class="ficha-q"><span>Rende</span><input name="cpotes" inputmode="decimal" value="${esc(c.potes ? fmtQtd(c.potes, 'unidade') : '')}" placeholder="${f && f.rendimento ? fmtQtd(f.rendimento, 'unidade') : '?'}" aria-label="Potes por receita"><span>potes</span></span>
+      <span class="ficha-q"><span>Rende</span><input name="cpotes" inputmode="text" value="${esc(c.potes ? fmtQtd(c.potes, 'unidade') : '')}" placeholder="${f && f.rendimento ? fmtQtd(f.rendimento, 'unidade') : '?'}" aria-label="Potes por receita"><span>potes</span></span>
       <span class="item-q"><input name="cqtd" inputmode="decimal" value="${esc(c.qtd ? fmtQtd(c.qtd, 'g') : '1')}" aria-label="Quantidade por pote"><select name="cun" aria-label="Unidade">${opts([...UNID_ESTOQUE, 'xícara', 'colher de sopa', 'colher de chá'], c.unidade || 'un')}</select><span>por pote</span></span>
     </div></div>`;
 }
@@ -1350,7 +1353,7 @@ function formSabor(id) {
     <div class="grid2">${fld('sb-preco', 'Preço de venda', moneyInp('sb-preco', 'preco', s.preco))}${fld('sb-custo', 'Custo por pote', moneyInp('sb-custo', 'custo', s.custo), 'Ingredientes + pote + colher')}</div>
     <div class="fld"><span class="lbl">Do que é feito cada pote (para o custo real)</span><div class="items" id="sbComp">${(s.composicao || []).map(compRow).join('')}</div>
       <button type="button" class="btn soft" id="addComp">${I.plus}Adicionar receita ou item</button>
-      <span class="hint">Ex.: Massa preta (rende 20 potes), Recheio de coco (rende 15 potes), 1 pote, 1 colher, 1 etiqueta. O app soma pelo último preço pago e usa esse custo no lugar do custo digitado.</span></div>
+      <span class="hint">Coloque a <b>massa</b> e o <b>recheio</b> com quantos potes rendem (pode ser uma faixa, como <b>15 a 20</b>), e o que vai <b>só neste sabor</b>: cobertura (30 g de coco, 20 g de Nutella, 1/8 de abacaxi), pote, colher e etiqueta. O app soma pelo último preço pago.</span></div>
     <div class="lucro-box" id="sbLucro"></div>
     <label class="check"><input type="checkbox" name="ativo" ${s.ativo !== false ? 'checked' : ''}> Está no cardápio</label>
     ${orig ? `<div class="note"><div>${ficha ? `Receita: <b>${esc(ficha.nome)}</b>. <button type="button" class="link" data-act="ver-ficha" data-id="${ficha.id}">Abrir receita</button>` : `Sem receita ligada. <button type="button" class="link" data-act="nova-ficha" data-id="${orig.id}">Cadastrar receita</button>`}</div></div>` : ''}
@@ -1369,7 +1372,7 @@ function formSabor(id) {
     const comp = $('#sbComp', root);
     const lerComp = () => $$('.comp-row', comp).map(r => {
       const v = $('[name=cref]', r).value; if (!v) return null;
-      return v[0] === 'f' ? { tipo: 'ficha', fichaId: v.slice(2), potes: parseQtd($('[name=cpotes]', r).value) } : { tipo: 'item', estoqueId: v.slice(2), qtd: parseQtd($('[name=cqtd]', r).value), unidade: $('[name=cun]', r).value };
+      return v[0] === 'f' ? { tipo: 'ficha', fichaId: v.slice(2), potes: parseFaixa($('[name=cpotes]', r).value) } : { tipo: 'item', estoqueId: v.slice(2), qtd: parseQtd($('[name=cqtd]', r).value), unidade: $('[name=cun]', r).value };
     }).filter(Boolean);
     comp.addEventListener('change', e => {
       if (e.target.name !== 'cref') return;
@@ -1383,8 +1386,11 @@ function formSabor(id) {
     const rc = () => {
       const calc = custoSabor({ composicao: lerComp() });
       const usaCalc = calc && calc.valor > 0;
-      const p = parseMoney(f.preco.value), c = usaCalc ? calc.valor : parseMoney(f.custo.value), l = p - c;
-      $('#sbLucro', root).innerHTML = (usaCalc ? `<div class="kv"><span>Custo real por pote</span><b>${brl(calc.valor)}</b></div>${calc.semPreco.length ? `<span class="hint">Sem preço ainda: ${esc(Array.from(new Set(calc.semPreco)).join(', '))}</span>` : ''}` : '') +
+      const ind = rateioPote(), base = usaCalc ? calc.valor : parseMoney(f.custo.value);
+      const p = parseMoney(f.preco.value), c = base + ind, l = p - c, sug = precoSugerido(c);
+      $('#sbLucro', root).innerHTML = (usaCalc ? `<div class="kv"><span>Ingredientes e embalagem</span><b>${brl(calc.valor)}</b></div>${calc.semPreco.length ? `<span class="hint">Sem preço ainda: ${esc(Array.from(new Set(calc.semPreco)).join(', '))}</span>` : ''}` : '') +
+        (ind ? `<div class="kv"><span>Gás, luz e gasolina <button type="button" class="link" data-act="ir-custos">ajustar</button></span><b>${brl(ind)}</b></div><div class="kv"><span><b>Custo real por pote</b></span><b>${brl(c)}</b></div>` : `<div class="kv"><span>Gás, luz e gasolina</span><button type="button" class="link" data-act="ir-custos">Calcular</button></div>`) +
+        (sug ? `<div class="kv"><span>Preço sugerido (margem de ${custosCfg().margemAlvo}%)</span><b>${brl(sug)}</b></div>` : '') +
         `<div class="kv"><span>Lucro por pote</span><b class="${l < 0 ? 'down' : ''}">${brl(l)}</b></div>
         <div class="kv"><span>Margem (parte do preço que é lucro)</span><b>${pct(l, p)}%</b></div>
         <div class="kv"><span>Ganho sobre o custo</span><b>${c ? pct(l, c) + '%' : '—'}</b></div>`;
@@ -1906,7 +1912,7 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 60000);
 
 /* ================= início ================= */
-const VERSAO = '3.2.0';
+const VERSAO = '4.0.0';
 function iniciar() {
   montarCasca();
   ui._dia = hoje();

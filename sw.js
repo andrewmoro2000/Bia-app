@@ -1,6 +1,6 @@
 /* Service worker: guarda o app no aparelho para abrir sem internet. */
-const CACHE = 'bia-app-v3.2.0';
-const ARQUIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'producao.js', 'config.js', 'vendor/qrcode.js', 'manifest.webmanifest',
+const CACHE = 'bia-app-v4.0.0';
+const ARQUIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'producao.js', 'ia.js', 'config.js', 'vendor/qrcode.js', 'manifest.webmanifest',
   'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo-240.png', 'icons/logo.png'];
 
 self.addEventListener('install', e => {

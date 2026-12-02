@@ -34,7 +34,8 @@ function converter(qtd, de, item) {
   return null;
 }
 const arred = n => Math.round(n * 1000) / 1000;
-const qtdEst = (q, u) => { const t = fmtQtd(Math.abs(q), FRACIONAVEL.has(u) || u === 'un' ? 'unidade' : u) || '0'; return (q < 0 ? '−' : '') + t + ' ' + u; };
+const PLURAL_UN = { lata: 'latas', caixa: 'caixas', pacote: 'pacotes', pote: 'potes', bandeja: 'bandejas', rolo: 'rolos', fardo: 'fardos', 'dúzia': 'dúzias', 'xícara': 'xícaras' };
+const qtdEst = (q, u) => { const t = fmtQtd(Math.abs(q), FRACIONAVEL.has(u) || u === 'un' ? 'unidade' : u) || '0'; return (q < 0 ? '−' : '') + t + ' ' + (Math.abs(q) > 1 && PLURAL_UN[u] ? PLURAL_UN[u] : u); };
 
 /* ================= estoque ================= */
 const nomeParecido = (a, b) => { a = norm(a); b = norm(b); if (!a || !b) return false; if (a === b) return true; const [m, M] = a.length < b.length ? [a, b] : [b, a]; return m.length >= 5 && M.startsWith(m); };
@@ -101,7 +102,8 @@ function custoSabor(s) {
   });
   return { valor: Math.round(total), semPreco };
 }
-const custoPote = s => { if (!s) return 0; const c = custoSabor(s); return c && c.valor > 0 ? c.valor : (s.custo || 0); };
+const custoPoteBase = s => { if (!s) return 0; const c = custoSabor(s); return c && c.valor > 0 ? c.valor : (s.custo || 0); };
+const custoPote = s => s ? custoPoteBase(s) + rateioPote() : 0;
 
 /* ---------- necessidades de uma ou mais fabricações ---------- */
 function necessidades(fabs) {
@@ -656,3 +658,94 @@ function colarNota() {
   });
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-act="colar-nota"]')) colarNota(); });
+
+
+/* ================= custos indiretos: gás, luz, gasolina ================= */
+const CUSTOS_PADRAO = { ativo: true, gas: { preco: 0, dias: 30 }, tarifa: 95, aparelhos: [], gasolina: { viagens: 0, km: 0, consumo: 10, preco: 0 }, outros: [], potesMes: 0, margemAlvo: 60 };
+const custosCfg = () => { const c = ajustes().custos || {}; return Object.assign({}, CUSTOS_PADRAO, c, { gas: Object.assign({}, CUSTOS_PADRAO.gas, c.gas), gasolina: Object.assign({}, CUSTOS_PADRAO.gasolina, c.gasolina) }); };
+/* faixa "15 a 20" ou "15-20" vira a média */
+function parseFaixa(s) {
+  const m = String(s || '').match(/^\s*(\d+(?:[.,]\d+)?)\s*(?:-|a|até|ate|~)\s*(\d+(?:[.,]\d+)?)\s*$/i);
+  return m ? (parseQtd(m[1]) + parseQtd(m[2])) / 2 : parseQtd(s);
+}
+function custosMensais(c = custosCfg()) {
+  const gas = c.gas.preco && c.gas.dias ? Math.round(c.gas.preco * 30 / c.gas.dias) : 0;
+  const energia = Math.round((c.aparelhos || []).reduce((s, x) => s + (x.watts || 0) / 1000 * (x.horas || 0), 0) * (c.tarifa || 0));
+  const g = c.gasolina, gasolina = g.viagens && g.km && g.consumo && g.preco ? Math.round(g.viagens * g.km / g.consumo * g.preco) : 0;
+  const outros = (c.outros || []).reduce((s, x) => s + (x.valor || 0), 0);
+  return { gas, energia, gasolina, outros, total: gas + energia + gasolina + outros };
+}
+function potesPorMes(c = custosCfg()) {
+  if (c.potesMes) return { n: c.potesMes, auto: false };
+  const ms = [1, 2, 3].map(i => resumoMes(mesShift(mesAtual(), -i)).nPotes).filter(n => n > 0);
+  return { n: ms.length ? Math.round(ms.reduce((s, n) => s + n, 0) / ms.length) : 0, auto: true };
+}
+let _rateio = null;
+function rateioPote() {
+  if (_rateio && Date.now() - _rateio.t < 1500) return _rateio.v;
+  const v = calcRateio(); _rateio = { t: Date.now(), v }; return v;
+}
+function calcRateio() {
+  const c = custosCfg(); if (!c.ativo) return 0;
+  const t = custosMensais(c).total, pm = potesPorMes(c).n;
+  return t && pm ? Math.round(t / pm) : 0;
+}
+const precoSugerido = custo => { const m = custosCfg().margemAlvo || 0; return m > 0 && m < 95 ? Math.ceil(custo / (1 - m / 100) / 50) * 50 : 0; };
+
+function vCustos() {
+  const c = custosCfg(), cm = custosMensais(c), pm = potesPorMes(c);
+  const apRow = x => `<div class="ap-row"><input name="apNome" value="${esc(x.nome || '')}" placeholder="Aparelho (ex.: batedeira)" aria-label="Aparelho">
+    <label><input name="apW" inputmode="numeric" value="${esc(x.watts || '')}" placeholder="0" aria-label="Potência em watts"><span>W</span></label>
+    <label><input name="apH" inputmode="decimal" value="${esc(x.horas ? fmtQtd(x.horas, 'g') : '')}" placeholder="0" aria-label="Horas por mês"><span>h/mês</span></label>
+    <button type="button" class="rm" data-rm aria-label="Remover aparelho">${I.x}</button></div>`;
+  const outRow = x => `<div class="out-row"><input name="ouNome" value="${esc(x.nome || '')}" placeholder="Ex.: MEI, internet, aluguel do espaço" aria-label="Despesa">
+    <div class="money"><input name="ouValor" inputmode="decimal" value="${moneyVal(x.valor)}" placeholder="0,00" aria-label="Valor por mês"></div>
+    <button type="button" class="rm" data-rm aria-label="Remover despesa">${I.x}</button></div>`;
+  const html = `<div class="kpis"><div class="kpi hero"><span class="l">Custos indiretos por pote</span><span class="n" id="cuPote">${brl(rateioPote())}</span>
+      <span class="d" id="cuResumo">${brl(cm.total)} por mês ÷ ${pm.n || '?'} potes${pm.auto ? ' (média dos últimos meses)' : ''}</span></div></div>
+    <div class="note"><div>Gás, luz, gasolina e outras despesas não entram em um pote só. O app soma tudo no mês e divide pelos potes vendidos, e esse valor entra no <b>custo real</b> de cada sabor. O lucro das Finanças não muda: ele já conta o que vocês pagaram.</div></div>
+    <form class="f" id="fCustos">
+      <label class="check"><input type="checkbox" name="ativo" ${c.ativo ? 'checked' : ''}> Somar no custo dos potes</label>
+      <h3 class="form-h">Gás do fogão</h3>
+      <div class="grid2">${fld('cu-gp', 'Preço do botijão', moneyInp('cu-gp', 'gasPreco', c.gas.preco))}${fld('cu-gd', 'Dura quantos dias', inp('cu-gd', 'gasDias', c.gas.dias || '', 'inputmode="numeric" placeholder="Ex.: 45"'))}</div>
+      <h3 class="form-h">Energia elétrica</h3>
+      ${fld('cu-tar', 'Tarifa da luz (por kWh)', moneyInp('cu-tar', 'tarifa', c.tarifa), 'Está na conta de luz. Em média, R$ 0,80 a R$ 1,10.')}
+      <div class="items" id="cuAps">${(c.aparelhos || []).map(apRow).join('')}</div>
+      <button type="button" class="btn soft" id="cuAddAp">${I.plus}Adicionar aparelho</button>
+      <span class="hint">A potência (W) está na etiqueta do aparelho. Ex.: batedeira 500 W, forno elétrico 1500 W, geladeira extra 150 W (24 h × 30 dias = 720 h/mês).</span>
+      <h3 class="form-h">Gasolina das compras e entregas</h3>
+      <div class="grid2">${fld('cu-gv', 'Viagens por mês', inp('cu-gv', 'gViagens', c.gasolina.viagens || '', 'inputmode="numeric" placeholder="Ex.: 8"'))}${fld('cu-gk', 'Km de cada viagem (ida e volta)', inp('cu-gk', 'gKm', c.gasolina.km || '', 'inputmode="decimal" placeholder="Ex.: 12"'))}</div>
+      <div class="grid2">${fld('cu-gc', 'Carro faz quantos km/litro', inp('cu-gc', 'gConsumo', c.gasolina.consumo || '', 'inputmode="decimal"'))}${fld('cu-gl', 'Preço do litro', moneyInp('cu-gl', 'gPreco', c.gasolina.preco))}</div>
+      <h3 class="form-h">Outras despesas do mês</h3>
+      <div class="items" id="cuOut">${(c.outros || []).map(outRow).join('')}</div>
+      <button type="button" class="btn soft" id="cuAddOut">${I.plus}Adicionar despesa</button>
+      <h3 class="form-h">Base de cálculo</h3>
+      <div class="grid2">${fld('cu-pm', 'Potes por mês', inp('cu-pm', 'potesMes', c.potesMes || '', `inputmode="numeric" placeholder="${pm.auto && pm.n ? 'Auto: ' + pm.n : 'Ex.: 200'}"`), 'Em branco: média dos últimos 3 meses.')}
+        ${fld('cu-mg', 'Margem desejada', inp('cu-mg', 'margemAlvo', c.margemAlvo || '', 'inputmode="numeric" placeholder="Ex.: 60"'), '% do preço que vira lucro. Usada no preço sugerido.')}</div>
+      <div class="lucro-box" id="cuDet"></div>
+      <button class="btn primary block">Salvar</button></form>`;
+  return {
+    title: 'Gás, luz e gasolina', back: voltar, html, mount() {
+      const f = $('#fCustos'), aps = $('#cuAps'), outs = $('#cuOut');
+      const ler = () => ({
+        ativo: f.ativo.checked, gas: { preco: parseMoney(f.gasPreco.value), dias: parseQtd(f.gasDias.value) }, tarifa: parseMoney(f.tarifa.value),
+        aparelhos: $$('.ap-row', aps).map(r => ({ nome: $('[name=apNome]', r).value.trim(), watts: parseQtd($('[name=apW]', r).value), horas: parseQtd($('[name=apH]', r).value) })).filter(x => x.watts && x.horas),
+        gasolina: { viagens: parseQtd(f.gViagens.value), km: parseQtd(f.gKm.value), consumo: parseQtd(f.gConsumo.value), preco: parseMoney(f.gPreco.value) },
+        outros: $$('.out-row', outs).map(r => ({ nome: $('[name=ouNome]', r).value.trim(), valor: parseMoney($('[name=ouValor]', r).value) })).filter(x => x.valor),
+        potesMes: parseInt(f.potesMes.value, 10) || 0, margemAlvo: parseInt(f.margemAlvo.value, 10) || 0
+      });
+      const atualizar = () => {
+        const c2 = Object.assign({}, CUSTOS_PADRAO, ler()), m = custosMensais(c2), n = potesPorMes(c2).n, pote = c2.ativo && n ? Math.round(m.total / n) : 0;
+        $('#cuPote').textContent = brl(pote);
+        $('#cuResumo').textContent = `${brl(m.total)} por mês ÷ ${n || '?'} potes`;
+        $('#cuDet').innerHTML = [['Gás', m.gas], ['Energia', m.energia], ['Gasolina', m.gasolina], ['Outras despesas', m.outros]].map(([k, v]) => `<div class="kv"><span>${k}</span><b>${brl(v)}/mês</b></div>`).join('') + `<div class="kv"><span><b>Total</b></span><b>${brl(m.total)}/mês</b></div>`;
+      };
+      [aps, outs].forEach(b => b.addEventListener('click', e => { const r = e.target.closest('[data-rm]'); if (r) { r.parentElement.remove(); atualizar(); } }));
+      $('#cuAddAp').addEventListener('click', () => { aps.insertAdjacentHTML('beforeend', apRow({})); $$('[name=apNome]', aps).pop().focus(); });
+      $('#cuAddOut').addEventListener('click', () => { outs.insertAdjacentHTML('beforeend', outRow({})); $$('[name=ouNome]', outs).pop().focus(); });
+      f.addEventListener('input', atualizar); f.addEventListener('change', atualizar); atualizar();
+      f.addEventListener('submit', e => { e.preventDefault(); put('ajustes', Object.assign(ajustes(), { custos: ler() })); toast('Custos salvos. O custo dos potes foi atualizado.'); ui.sub = null; render(); });
+    }
+  };
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-act="ir-custos"]')) { ui.tab = 'mais'; ui.sub = 'custos'; if (!$('#sheet').hidden) fecharFolha(); render(); window.scrollTo(0, 0); } });
