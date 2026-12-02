@@ -316,7 +316,7 @@ const IA_FERRAMENTAS = [
   { name: 'fabricacao_criar', description: 'Marca um dia de fabricação com receitas (e quantas vezes cada uma) e embalagens.', input_schema: { type: 'object', properties: { data: { type: 'string', description: 'AAAA-MM-DD' }, receitas: { type: 'array', items: { type: 'object', properties: { nome: { type: 'string' }, vezes: { type: 'number' } }, required: ['nome', 'vezes'] } }, extras: { type: 'array', items: { type: 'object', properties: { nome: { type: 'string' }, quantidade: { type: 'number' }, unidade: { type: 'string' } }, required: ['nome', 'quantidade', 'unidade'] } } }, required: ['data', 'receitas'] } },
   { name: 'meta_definir', description: 'Define a meta de vendas do mês atual.', input_schema: { type: 'object', properties: { valor: { type: 'number', description: 'Em reais' }, potes: { type: 'number' } } } }
 ];
-const iaDisponivel = () => !!cfg.session && !(cfg.iaOff) && !(cfg.iaFalhou && Date.now() - cfg.iaFalhou < 10 * 60000);
+const iaDisponivel = () => !!cfg.session && !!cfg.iaOk && !cfg.iaOff && !(cfg.iaFalhou && Date.now() - cfg.iaFalhou < 10 * 60000);
 async function chamarIA(messages) {
   const tk = await token();
   const res = await fetch(cfg.url + '/functions/v1/assistente', {
@@ -368,6 +368,57 @@ async function conversarIA(texto, imagem) {
   }
 }
 
+/* ================= ponte grátis com o app do Claude (plano Pro) ================= */
+function pedidoLivre(pergunta) {
+  const d = new Date();
+  let dados = ['sabores', 'estoque', 'receitas', 'fabricacoes', 'pedidos', 'cobrancas', 'financas', 'custos'].map(x => `## ${x}\n${consultarDados(x)}`).join('\n\n');
+  if (dados.length > 16000) dados = dados.slice(0, 16000) + '\n(…dados cortados)';
+  const acoes = IA_FERRAMENTAS.filter(f => f.name !== 'consultar').map(f => `- ${f.name}: ${f.description} Campos: ${JSON.stringify(f.input_schema.properties)}`).join('\n');
+  return `Você está me ajudando com o Bia App, o aplicativo da minha confeitaria de bolos de pote (Bia Gourmet). Hoje é ${DIAS[d.getDay()]}, ${hoje().split('-').reverse().join('/')}.
+
+MEU PEDIDO: ${pergunta}
+
+Responda em português, curto, como no WhatsApp. Use os dados do app que estão no fim desta mensagem; não invente números.
+Se o pedido for para mudar algo no app, termine a resposta com um bloco exatamente neste formato (eu copio e colo no app, que pede minha confirmação antes de gravar):
+
+BIA-ACOES
+[{"acao": "nome_da_acao", "dados": {}}]
+
+Ações que o app entende:
+${acoes}
+
+Regras do bloco: JSON válido; use exatamente os nomes que já existem nos dados abaixo; valores em reais como número (ex.: 14.5); datas AAAA-MM-DD; se faltar alguma informação, me pergunte antes de montar o bloco.
+Conversões comuns que você pode usar avisando: lata de leite condensado 395 g, caixinha de creme de leite 200 g, lata de leite em pó 380 g; 1 xícara: farinha 120 g, açúcar 180 g, chocolate em pó 90 g, coco ralado 80 g; 1 colher de sopa: açúcar 12 g, chocolate em pó 6 g, manteiga 14 g.
+Custo dos potes: cada sabor tem uma composição (sabor_composicao) com as receitas de massa e recheio e quantos potes cada uma rende (faixa "15 a 20" vira a média), mais o que vai só naquele sabor por pote (cobertura, fruta, pote, colher, etiqueta). Gás, luz e gasolina são divididos por pote em Mais → Gás, luz e gasolina.
+
+DADOS ATUAIS DO APP:
+${dados}`;
+}
+async function processarRespostaClaude(txt) {
+  const i = txt.indexOf('BIA-ACOES');
+  const antes = txt.slice(0, i).replace(/```[a-z]*\s*$/i, '').trim();
+  if (antes) bolha('ia', antes.length > 600 ? antes.slice(0, 600) + '…' : antes);
+  const resto = txt.slice(i + 9), ini = resto.indexOf('['), fim = resto.lastIndexOf(']');
+  let arr = null;
+  try { arr = JSON.parse(resto.slice(ini, fim + 1)); } catch (e) {}
+  if (!Array.isArray(arr)) { bolha('ia', 'Não consegui ler o bloco BIA-ACOES. Copie a resposta inteira do Claude e cole de novo.'); return; }
+  const validas = arr.filter(x => x && ACOES[x.acao]), ignoradas = arr.length - validas.length;
+  if (!validas.length) { bolha('ia', 'O bloco não tem nenhuma ação que o app conheça.'); return; }
+  let linhas;
+  try { linhas = validas.flatMap(x => ACOES[x.acao].descrever(x.dados || {})); } catch (e) { bolha('ia', 'Alguma ação veio com dados incompletos. Peça ao Claude para conferir o bloco.'); return; }
+  if (ignoradas) linhas.push(`(${ignoradas} ${ignoradas === 1 ? 'ação desconhecida será ignorada' : 'ações desconhecidas serão ignoradas'})`);
+  const ok = await confirmar(linhas);
+  if (!ok) { bolha('ia', 'Cancelado. Nada foi gravado.'); return; }
+  const res = [];
+  validas.forEach(x => { try { res.push(...ACOES[x.acao].executar(x.dados || {})); } catch (e) { res.push('Erro: ' + e.message); } });
+  bolha('ia', res.join('\n')); render();
+}
+function oferecerClaude(pergunta, motivo) {
+  iaEstado.ultimaPergunta = pergunta;
+  bolha('ia', (motivo ? motivo + '\n\n' : '') + 'Posso montar essa pergunta para o app do Claude, grátis no seu plano:\n1. Toque em “Copiar para o Claude”.\n2. No app do Claude, cole e envie.\n3. Copie a resposta e toque em “Colar resposta” aqui.',
+    `<div class="card-actions" style="margin-top:8px"><button type="button" class="btn primary small" data-livre="copiar">${I.copy}Copiar para o Claude</button><button type="button" class="btn small" data-livre="colar">Colar resposta</button></div>`);
+}
+
 /* ================= tela do assistente ================= */
 function bolha(quem, texto, extra) {
   iaEstado.msgs.push({ quem, texto, extra });
@@ -388,6 +439,12 @@ async function processar(texto, imagem) {
   if (iaEstado.ocupado) return;
   texto = (texto || '').trim();
   if (!texto && !imagem) return;
+  if (/BIA-ACOES/.test(texto)) {
+    bolha('eu', 'Resposta do Claude colada');
+    iaEstado.ocupado = true; carregando(true);
+    try { await processarRespostaClaude(texto); } catch (e) { bolha('ia', 'Deu um erro: ' + e.message); }
+    iaEstado.ocupado = false; carregando(false); return;
+  }
   bolha('eu', texto || 'Foto da nota fiscal', imagem ? '<span class="anexo">📷 foto anexada</span>' : '');
   iaEstado.ocupado = true; carregando(true);
   try {
@@ -404,10 +461,12 @@ async function processar(texto, imagem) {
         if (e.semFuncao) { cfg.iaFalhou = Date.now(); saveCfg(); }
         iaEstado.hist = [];
         if (local && local.texto) bolha('ia', local.texto);
-        else bolha('ia', (e.semFuncao ? 'A inteligência artificial ainda não está ligada. ' : 'Não consegui falar com a inteligência artificial: ' + e.message + '\n\n') + 'Comandos que funcionam sem ela:\n• ' + EXEMPLOS.join('\n• '));
+        else oferecerClaude(texto, e.semFuncao ? '' : 'Não consegui falar com a inteligência artificial: ' + e.message);
       }
+    } else if (local && local.texto) {
+      bolha('ia', local.texto);
     } else {
-      bolha('ia', local && local.texto ? local.texto : 'Não entendi. ' + (cfg.session ? 'Para pedidos livres e dúvidas, ligue a inteligência artificial em Mais → Assistente. ' : '') + 'Tente assim:\n• ' + EXEMPLOS.join('\n• '));
+      oferecerClaude(texto, 'Esse pedido eu não consigo resolver sozinho aqui no aparelho.');
     }
   } catch (e) { bolha('ia', 'Deu um erro: ' + e.message); }
   iaEstado.ocupado = false; carregando(false);
@@ -416,15 +475,15 @@ function carregando(on) { const b = $('#iaLoad'); if (b) b.hidden = !on; const s
 function abrirAssistente() {
   const modoIA = iaDisponivel() && cfg.iaOk;
   abrirFolha('Assistente', `<div class="ia-wrap">
-    <div class="ia-log" id="iaLog">${iaEstado.msgs.length ? iaEstado.msgs.map(htmlBolha).join('') : `<div class="bolha ia">Oi! Pode falar ou escrever. ${modoIA ? 'Posso mexer no app, tirar dúvidas e ler fotos de nota fiscal.' : 'Por exemplo:'}${modoIA ? '' : '<br>• ' + EXEMPLOS.slice(0, 5).map(esc).join('<br>• ')}</div>`}
+    <div class="ia-log" id="iaLog">${iaEstado.msgs.length ? iaEstado.msgs.map(htmlBolha).join('') : `<div class="bolha ia">Oi! Pode falar ou escrever. ${modoIA ? 'Posso mexer no app, tirar dúvidas e ler fotos de nota fiscal.' : 'Resolvo aqui mesmo, por exemplo:<br>• ' + EXEMPLOS.slice(0, 5).map(esc).join('<br>• ') + '<br><br>Para dúvidas e pedidos livres, eu preparo a pergunta para o app do Claude, grátis no seu plano.'}</div>`}
       <div class="bolha ia carregando" id="iaLoad" hidden><i></i><i></i><i></i></div></div>
     <div class="ia-barra">
-      ${cfg.session ? `<label class="ia-ic" for="iaFoto" aria-label="Foto da nota fiscal">${I.camera}</label><input type="file" id="iaFoto" accept="image/*" hidden>` : ''}
+      ${iaDisponivel() ? `<label class="ia-ic" for="iaFoto" aria-label="Foto da nota fiscal">${I.camera}</label><input type="file" id="iaFoto" accept="image/*" hidden>` : ''}
       <textarea id="iaTexto" rows="1" placeholder="Fale ou escreva…" enterkeyhint="send"></textarea>
       <button type="button" class="ia-ic mic" id="iaMic" aria-label="Falar">${I.mic}</button>
       <button type="button" class="ia-ic env" id="iaEnviar" aria-label="Enviar">${I.send}</button>
     </div>
-    <div class="ia-rodape"><span>${modoIA ? 'Com inteligência artificial (Claude)' : 'Comandos no aparelho' + (cfg.session ? ' · <button type="button" class="link" data-act="ir-sub-folha" data-id="ia">ligar a inteligência artificial</button>' : '')}</span>${iaEstado.msgs.length ? '<button type="button" class="link" id="iaNova">Nova conversa</button>' : ''}</div></div>`, root => {
+    <div class="ia-rodape"><span>${modoIA ? 'Com inteligência artificial (API paga)' : 'Grátis · comandos no aparelho e perguntas pelo app do Claude'}</span>${iaEstado.msgs.length ? '<button type="button" class="link" id="iaNova">Nova conversa</button>' : ''}</div></div>`, root => {
     root.classList.add('ia-body');
     const ta = $('#iaTexto', root), log = $('#iaLog', root);
     log.scrollTop = log.scrollHeight;
@@ -437,10 +496,21 @@ function abrirAssistente() {
     const foto = $('#iaFoto', root);
     if (foto) foto.addEventListener('change', async e => {
       const f = e.target.files[0]; if (!f) return; foto.value = '';
-      if (!iaDisponivel()) { bolha('ia', 'Para ler fotos é preciso ligar a inteligência artificial (Mais → Assistente). Sem ela, use Finanças → Compras → Registrar pela foto da nota.'); return; }
+      if (!iaDisponivel()) { bolha('ia', 'Para ler a foto de graça: Finanças → Compras → Registrar pela foto da nota. Lá eu preparo o pedido para o app do Claude.'); return; }
       try { const b64 = (await lerFotoGrande(f)).split(',')[1]; processar(ta.value, b64); ta.value = ''; } catch (er) { toast('Não foi possível abrir a foto'); }
     });
-    log.addEventListener('click', e => { const b = e.target.closest('[data-cf]'); if (b && confirmarResolve) confirmarResolve(b.dataset.cf === '1'); });
+    log.addEventListener('click', async e => {
+      const b = e.target.closest('[data-cf]'); if (b && confirmarResolve) { confirmarResolve(b.dataset.cf === '1'); return; }
+      const l = e.target.closest('[data-livre]'); if (!l) return;
+      if (l.dataset.livre === 'copiar') {
+        const txt = pedidoLivre(iaEstado.ultimaPergunta || '');
+        try { await navigator.clipboard.writeText(txt); toast('Copiado! Abra o app do Claude e cole.'); }
+        catch (er) { ta.value = txt; ta.select(); toast('Texto selecionado: toque em Copiar'); }
+      } else {
+        try { const t = await navigator.clipboard.readText(); if (t && /BIA-ACOES/.test(t)) { processar(t); return; } if (t) { toast('A resposta copiada não tem o bloco BIA-ACOES'); return; } } catch (er) {}
+        ta.focus(); toast('Toque e segure na caixa de texto, escolha Colar e envie');
+      }
+    });
     if (!('ontouchstart' in window)) setTimeout(() => ta.focus(), 200);
   });
   sheetOnClose = () => { pararOuvir(); if (confirmarResolve) confirmarResolve(false); };
@@ -475,6 +545,7 @@ function vIA() {
   const ok = cfg.iaOk && !cfg.iaOff;
   const html = `<div class="kpis"><div class="kpi hero"><span class="l">Inteligência artificial</span><span class="n" style="font-size:22px">${!cfg.session ? 'Falta a sincronização' : cfg.iaOff ? 'Desligada' : ok ? 'Ligada' : 'Ainda não configurada'}</span>
       <span class="d">${ok ? 'O assistente entende qualquer pedido, tira dúvidas e lê fotos de nota.' : 'Sem ela, o assistente já entende os comandos mais comuns de estoque, sabores e cardápio.'}</span></div></div>
+    <div class="note acc"><div><b>Não precisa ligar isto para usar o assistente.</b> Ele já funciona de graça: entende os comandos mais comuns no próprio aparelho e, para o resto, prepara a pergunta para você colar no app do Claude do seu plano Pro. Esta opção abaixo é só para quem quiser a IA direto dentro do app, que é <b>paga à parte</b>.</div></div>
     ${cfg.session ? `<button class="btn primary block" id="iaTestar">${I.spark}Testar conexão</button><p class="hint" id="iaTesteRes"></p>` : '<button class="btn primary block" data-act="ir-sub" data-id="sync">Configurar sincronização primeiro</button>'}
     ${cfg.session ? `<label class="check"><input type="checkbox" id="iaLigada" ${cfg.iaOff ? '' : 'checked'}> Usar a inteligência artificial no assistente</label>` : ''}
     <section class="sec"><div class="sec-h"><h2>Como ligar (uma vez só)</h2></div><div class="note"><ol class="steps">

@@ -6,7 +6,7 @@ I.box = sv('<path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5
 I.list = sv('<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17"/>');
 I.factory = sv('<path d="M3 21V10l5 3V10l5 3V7l8 4v10z"/><path d="M7 17h2M12 17h2M17 17h2"/>');
 
-const UNID_ESTOQUE = ['g', 'kg', 'ml', 'L', 'un', 'lata', 'caixa', 'pacote', 'pote', 'dúzia', 'bandeja', 'rolo', 'fardo'];
+const UNID_ESTOQUE = ['g', 'kg', 'ml', 'L', 'un', 'lata', 'caixa', 'pacote', 'pote', 'embalagem', 'dúzia', 'bandeja', 'rolo', 'fardo'];
 const CAT_ESTOQUE = ['Ingrediente', 'Embalagem', 'Outro'];
 const K_LISTA = 'bia.lista.v1';
 
@@ -34,7 +34,7 @@ function converter(qtd, de, item) {
   return null;
 }
 const arred = n => Math.round(n * 1000) / 1000;
-const PLURAL_UN = { lata: 'latas', caixa: 'caixas', pacote: 'pacotes', pote: 'potes', bandeja: 'bandejas', rolo: 'rolos', fardo: 'fardos', 'dúzia': 'dúzias', 'xícara': 'xícaras' };
+const PLURAL_UN = { embalagem: 'embalagens', lata: 'latas', caixa: 'caixas', pacote: 'pacotes', pote: 'potes', bandeja: 'bandejas', rolo: 'rolos', fardo: 'fardos', 'dúzia': 'dúzias', 'xícara': 'xícaras' };
 const qtdEst = (q, u) => { const t = fmtQtd(Math.abs(q), FRACIONAVEL.has(u) || u === 'un' ? 'unidade' : u) || '0'; return (q < 0 ? '−' : '') + t + ' ' + (Math.abs(q) > 1 && PLURAL_UN[u] ? PLURAL_UN[u] : u); };
 
 /* ================= estoque ================= */
@@ -226,11 +226,27 @@ function vListaCompras() {
     if (linhas.some(l => l.it && l.it.id === it.id)) return;
     if (it.minimo && (it.qtd || 0) <= it.minimo) linhas.push({ k: 'e:' + it.id, nome: it.nome, unidade: it.unidade, comprar: arred(Math.max(it.minimo * 2 - (it.qtd || 0), it.minimo - (it.qtd || 0), 1)), it, motivo: 'estoque abaixo do mínimo' });
   });
+  (ajustes().listaManual || []).forEach(x => {
+    const it = itemPorNome(x.nome), k = it ? 'e:' + it.id : 'n:' + norm(x.nome);
+    const ex = linhas.find(l => l.k === k);
+    if (ex) { ex.manual = x.id; ex.motivo += ' · você pôs na lista'; return; }
+    linhas.push({ k, nome: it ? it.nome : x.nome, unidade: x.unidade, comprar: x.qtd, it, motivo: 'você pôs na lista', manual: x.id });
+  });
   linhas.forEach(l => {
+    // mostra na embalagem do mercado (pote, pacote, embalagem) quando der
+    if (l.it) {
+      const uc = (l.it.custoRef && l.it.custoRef.por) || (ultimaCompraItem(l.it) || {}).unidade;
+      const fEmb = uc && uc !== l.unidade ? converter(1, uc, l.it) : null, qEst = converter(l.comprar, l.unidade, l.it);
+      if (fEmb && qEst != null && !['g', 'kg', 'ml', 'L'].includes(uc)) { l.precisa = qtdEst(qEst, l.it.unidade); l.comprar = Math.max(1, Math.ceil(qEst / fEmb - 1e-6)); l.unidade = uc; }
+    }
     const discreta = !['g', 'kg', 'ml', 'L'].includes(l.unidade);
     if (discreta) l.comprar = Math.ceil(l.comprar - 1e-6);
-    const p = l.it ? precoItem(l.it) : null, u = l.it ? ultimaCompraItem(l.it) : null;
-    l.estimado = p ? Math.round(p * l.comprar) : null; l.onde = u ? u.local : '';
+    const pi = precoIdeal(l.nome), u = l.it ? ultimaCompraItem(l.it) : null;
+    const fi = pi && l.it ? converter(1, pi.unidade, l.it) : null, fl = l.it ? converter(l.comprar, l.unidade, l.it) : null;
+    if (pi && fi && fl != null) l.estimado = Math.round(pi.valor / fi * fl);
+    else if (pi && pi.unidade === l.unidade) l.estimado = Math.round(pi.valor * l.comprar);
+    else { const p = l.it ? precoItem(l.it) : null; l.estimado = p && fl != null ? Math.round(p * fl) : null; }
+    l.semRef = !pi; l.onde = u ? u.local : '';
   });
   linhas.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
   const total = linhas.reduce((s, l) => s + (l.estimado || 0), 0), marcados = linhas.filter(l => checks[l.k]);
@@ -240,16 +256,23 @@ function vListaCompras() {
   const semReceita = escolhidas.flatMap(fb => (fb.itens || []).map(r => get('fichas', r.fichaId)).filter(f => f && !(f.ingredientes || []).length));
   if (semReceita.length) html += `<div class="note acc"><div><b>${semReceita.map(f => esc(f.nome)).join(', ')}</b> ${semReceita.length === 1 ? 'ainda não tem' : 'ainda não têm'} ingredientes. Complete no caderno de receitas para entrarem na lista.
     <br><button class="btn small soft" data-act="edit-ficha" data-id="${semReceita[0].id}">Completar ${esc(semReceita[0].nome)}</button></div></div>`;
+  const btnPor = `<button class="btn soft block" data-act="lista-add">${I.plus}Pôr um item na lista</button>`;
   if (!linhas.length) {
     if (!semReceita.length) html += `<div class="empty">${I.check}<b>Não falta nada</b><p>O estoque tem tudo para as fabricações escolhidas.</p></div>`;
+    html += btnPor;
     return { title: 'Lista de compras', back: voltar, html };
   }
-  html += `<div class="kpis"><div class="kpi hero"><span class="l">Estimativa da compra</span><span class="n">${brl(total)}</span><span class="d">${linhas.length} itens · pelo último preço pago${linhas.some(l => l.estimado == null) ? ' (alguns sem preço)' : ''}</span></div></div>
+  const semRef = linhas.filter(l => l.semRef);
+  html += `<div class="kpis"><div class="kpi hero"><span class="l">Estimativa da compra</span><span class="n">${brl(total)}</span><span class="d">${linhas.length} itens · pelo valor ideal de cada um${semRef.length ? ` · ${semRef.length} sem valor de referência` : ''}</span></div></div>
+    ${semRef.length ? `<div class="note"><div><b>Sem valor de referência:</b> ${semRef.map(l => esc(l.nome)).join(', ')}. Toque em “sem referência” no item para informar quanto costuma pagar.</div></div>` : ''}
     <div class="list">${linhas.map(l => `<label class="row"><input type="checkbox" class="chk" data-act="lista-check" data-id="${esc(l.k)}" ${checks[l.k] ? 'checked' : ''}>
-      <span class="main"><span class="t ${checks[l.k] ? 'feito' : ''}">${esc(l.nome)}</span><span class="s">${esc(l.motivo)}${l.onde ? ' · última vez no ' + esc(l.onde) : ''}</span>${idealChip(l.nome)}</span>
+      <span class="main"><span class="t ${checks[l.k] ? 'feito' : ''}">${esc(l.nome)}</span><span class="s">${esc(l.motivo)}${l.precisa ? ' (precisa ' + esc(l.precisa) + ')' : ''}${l.onde ? ' · última vez no ' + esc(l.onde) : ''}</span>
+        ${l.semRef ? `<span class="ideal-chip sem" role="button" tabindex="0" data-act="ref-item" data-id="${esc(l.nome)}" data-u="${esc(l.unidade)}">Sem referência · informar</span>` : idealChip(l.nome)}
+        ${l.manual ? `<span class="tirar-lista" role="button" tabindex="0" data-act="lista-tirar" data-id="${esc(l.manual)}">Tirar da lista</span>` : ''}</span>
       <span class="end"><b class="num">${esc(qtdEst(l.comprar, l.unidade))}</b>${l.estimado != null ? `<span class="s">~${brl(l.estimado)}</span>` : ''}</span></label>`).join('')}</div>
+    ${btnPor}
     <div class="form-actions"><button class="btn primary block" data-act="lista-registrar" ${marcados.length ? '' : 'disabled'}>${I.check}Registrar compra dos ${marcados.length || ''} itens marcados</button>
-    <a class="btn wa block" href="https://wa.me/?text=${encodeURIComponent('Lista de compras · ' + ajustes().empresa + '\n\n' + linhas.map(l => '▢ ' + l.nome + ': ' + qtdEst(l.comprar, l.unidade)).join('\n'))}" target="_blank" rel="noopener">${I.wa}Mandar lista no WhatsApp</a></div>
+    <a class="btn wa block" href="https://wa.me/?text=${encodeURIComponent('Lista de compras · ' + ajustes().empresa + '\n\n' + linhas.map(l => { const pi = precoIdeal(l.nome); return '▢ ' + l.nome + ': ' + qtdEst(l.comprar, l.unidade) + (pi ? ' (ideal ' + brl(pi.valor) + '/' + pi.unidade + ')' : ''); }).join('\n'))}" target="_blank" rel="noopener">${I.wa}Mandar lista no WhatsApp</a></div>
     <p class="hint">Vá marcando no mercado. No fim, “Registrar compra” abre a compra já preenchida para você conferir os preços, e o estoque é atualizado.</p>`;
   vListaCompras._linhas = linhas;
   return { title: 'Lista de compras', back: voltar, html };
@@ -268,10 +291,10 @@ function formEstoque(id, preset = {}) {
     <div class="grid2">${fld('es-cat', 'Tipo', sel('es-cat', 'categoria', CAT_ESTOQUE, it.categoria))}${fld('es-un', 'Controlar em', sel('es-un', 'unidade', UNID_ESTOQUE.includes(it.unidade) ? UNID_ESTOQUE : [it.unidade, ...UNID_ESTOQUE], it.unidade))}</div>
     <div class="grid2">${fld('es-qtd', 'Quanto tem agora', inp('es-qtd', 'qtd', fmtQtd(it.qtd, 'g') || '0', 'inputmode="decimal"'))}${fld('es-min', 'Avisar quando tiver menos que', inp('es-min', 'minimo', it.minimo ? fmtQtd(it.minimo, 'g') : '', 'inputmode="decimal" placeholder="Opcional"'))}</div>
     ${fld('es-val', 'Validade', inp('es-val', 'validade', it.validade || '', 'type="date"'))}
-    <div class="fld"><label for="es-custo">Quanto pagou</label><div class="preco-row">${moneyInp('es-custo', 'custo', it.custoRef ? it.custoRef.valor : it.custo)}<span>por</span>
+    <div class="fld"><label for="es-custo">Valor de referência (preço bom para comprar)</label><div class="preco-row">${moneyInp('es-custo', 'custo', it.custoRef ? it.custoRef.valor : it.custo)}<span>por</span>
       <input name="custoQtd" inputmode="decimal" value="${esc(it.custoRef ? fmtQtd(it.custoRef.qtd, 'g') : '1')}" aria-label="Quantidade">
       <select name="custoPor" aria-label="Unidade do preço">${opts(UNID_ESTOQUE, it.custoRef ? it.custoRef.por : it.unidade)}</select></div>
-      ${orig ? idealChip(orig.nome) : ''}<span class="hint" id="esPrecoHint">${u ? 'As compras registradas têm prioridade sobre este preço.' : 'Ex.: R$ 18,90 por 1 pacote. Se o pacote não é a unidade de controle, adicione a conversão abaixo (1 pacote = 500 g).'}</span></div>
+      ${orig ? idealChip(orig.nome) : ''}<span class="hint" id="esPrecoHint">${u ? 'Aparece como valor ideal na lista de compras. O custo dos potes usa a última compra.' : 'Ex.: R$ 47,00 por 1 pote. Aparece como valor ideal na lista de compras. Se o pote não é a unidade de controle, adicione a conversão abaixo (1 pote = 750 g).'}</span></div>
     ${u ? `<div class="note"><div>Última compra: <b>${brl(u.unit)}/${esc(u.unidade)}</b> no ${esc(u.local || '—')} (${dataCurta(u.data)})${p ? ` · ${brl(p)} por ${esc(it.unidade)}` : ''}</div></div>` : ''}
     <div class="fld"><span class="lbl">Conversões de medida</span><div class="items" id="convs">${(it.conv || []).map(convRow).join('')}</div>
       <button type="button" class="btn soft" id="addConv">${I.plus}Adicionar conversão</button>
@@ -481,7 +504,7 @@ document.addEventListener('click', e => {
     case 'lista-registrar': {
       const c = LS.get(K_LISTA, {}), linhas = (vListaCompras._linhas || []).filter(l => c[l.k]);
       if (!linhas.length) break;
-      formCompra(null, { local: linhas.find(l => l.onde)?.onde || '', categoria: linhas.every(l => l.it && l.it.categoria === 'Embalagem') ? 'Embalagens' : 'Ingredientes', itens: linhas.map(l => ({ produto: l.nome, qtd: l.comprar, unidade: l.unidade, valor: l.estimado || 0 })), limparLista: true });
+      formCompra(null, { local: linhas.find(l => l.onde)?.onde || '', categoria: linhas.every(l => l.it && l.it.categoria === 'Embalagem') ? 'Embalagens' : 'Ingredientes', itens: linhas.map(l => ({ produto: l.nome, qtd: l.comprar, unidade: l.unidade, valor: l.estimado || 0 })), limparLista: true, manualIds: linhas.map(l => l.manual).filter(Boolean) });
       break;
     }
     case 'conf-fab': {
@@ -524,6 +547,10 @@ function comprasDoItem(nome) {
 /* menor preço pago nos últimos 6 meses, mostrado na embalagem da última compra */
 function precoIdeal(nome) {
   const { item, cs } = comprasDoItem(nome);
+  if (item && item.custoRef && item.custoRef.valor) {
+    const r = item.custoRef, q = r.qtd || 1;
+    return { valor: Math.round(r.valor / q), unidade: r.por || item.unidade, ref: true, n: cs.length, nome: item.nome };
+  }
   if (!cs.length) return null;
   const recentes = cs.filter(x => diffDias(hoje(), x.data) <= DIAS_IDEAL), base = recentes.length ? recentes : cs;
   const un = cs[0].unidade;
@@ -546,7 +573,13 @@ function idealChip(nome) {
 function verHistoricoIdeal(nome) {
   const { item, cs } = comprasDoItem(nome);
   const pi = precoIdeal(nome);
-  if (!cs.length || !pi) { toast('Ainda não há compras registradas deste produto'); return; }
+  if (!pi) { toast('Ainda não há compras nem valor de referência deste produto'); return; }
+  if (!cs.length) {
+    abrirFolha(pi.nome, `<div class="kpis"><div class="kpi hero"><span class="l">Valor de referência</span><span class="n">${brl(pi.valor)} <small>por ${esc(pi.unidade)}</small></span>
+      <span class="d">Informado por vocês. Quando registrarem compras, o histórico aparece aqui.</span></div></div>
+      ${item ? `<button class="btn block" data-act="edit-estoque" data-id="${item.id}">Mudar valor de referência</button>` : ''}`);
+    return;
+  }
   const un = pi.unidade, f = item ? converter(1, un, item) : null;
   const naEmb = x => item && x.porEst != null && f ? Math.round(x.porEst * f) : (x.unidade === un ? x.unit : null);
   const vals = cs.map(naEmb).filter(v => v != null);
@@ -554,8 +587,8 @@ function verHistoricoIdeal(nome) {
   const ult = naEmb(cs[0]);
   const por100 = item && ['g', 'ml'].includes(item.unidade);
   abrirFolha(pi.nome, `<div class="kpis">
-      <div class="kpi hero"><span class="l">Preço ideal de compra</span><span class="n">${brl(pi.valor)} <small>por ${esc(un)}</small></span>
-        <span class="d">Menor preço pago nos últimos 6 meses · ${esc(pi.local || 'local não informado')}, ${dataCurta(pi.data)}</span></div>
+      <div class="kpi hero"><span class="l">${pi.ref ? 'Valor de referência' : 'Preço ideal de compra'}</span><span class="n">${brl(pi.valor)} <small>por ${esc(un)}</small></span>
+        <span class="d">${pi.ref ? 'Informado por vocês' + (item ? ` · <button class="link" data-act="edit-estoque" data-id="${item.id}" style="color:inherit;text-decoration:underline">mudar</button>` : '') : `Menor preço pago nos últimos 6 meses · ${esc(pi.local || 'local não informado')}, ${dataCurta(pi.data)}`}</span></div>
       <div class="kpi"><span class="l">Última compra</span><span class="n">${ult != null ? brl(ult) : '—'}</span><span class="d">${esc(cs[0].local || '—')} · ${dataCurta(cs[0].data)}${ult != null && ult > pi.valor ? ` · <span class="down">+${brl(ult - pi.valor)}</span>` : ''}</span></div>
       <div class="kpi"><span class="l">Preço médio</span><span class="n">${media != null ? brl(media) : '—'}</span><span class="d">${cs.length} ${cs.length === 1 ? 'compra' : 'compras'}</span></div></div>
     <section class="sec"><div class="sec-h"><h2>Histórico de compras</h2><span class="eyebrow">por ${esc(un)}</span></div>
@@ -749,3 +782,67 @@ function vCustos() {
   };
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-act="ir-custos"]')) { ui.tab = 'mais'; ui.sub = 'custos'; if (!$('#sheet').hidden) fecharFolha(); render(); window.scrollTo(0, 0); } });
+
+
+/* ---------- lista: pôr e tirar itens, informar referência ---------- */
+function formListaAdd() {
+  const est = list('estoque').sort(byNome);
+  abrirFolha('Pôr item na lista', `<form class="f" id="fLA">
+    ${fld('la-nome', 'Item', `<input id="la-nome" name="nome" list="dl-la" placeholder="Ex.: Morango" autocomplete="off">`, 'Escolha do estoque ou escreva um novo.')}
+    <datalist id="dl-la">${est.map(x => `<option value="${esc(x.nome)}">`).join('')}</datalist>
+    <div class="grid2">${fld('la-q', 'Quantidade', inp('la-q', 'qtd', '1', 'inputmode="decimal"'))}${fld('la-u', 'Unidade', sel('la-u', 'unidade', UNID_ESTOQUE, 'un'))}</div>
+    <p class="hint" id="la-ideal"></p>
+    <button class="btn primary block">Pôr na lista</button></form>`, root => {
+    const f = $('#fLA', root);
+    const at = () => { const it = itemPorNome(f.nome.value); if (it) { const u = (it.custoRef && it.custoRef.por) || (ultimaCompraItem(it) || {}).unidade || it.unidade; if (UNID_ESTOQUE.includes(u)) f.unidade.value = u; } const pi = f.nome.value && precoIdeal(f.nome.value); $('#la-ideal', root).innerHTML = pi ? `Valor ideal: <b>${brl(pi.valor)}/${esc(pi.unidade)}</b>` : f.nome.value ? 'Sem valor de referência ainda.' : ''; };
+    f.nome.addEventListener('change', at); f.nome.addEventListener('input', at);
+    setTimeout(() => f.nome.focus(), 250);
+    f.addEventListener('submit', e => {
+      e.preventDefault(); const nome = f.nome.value.trim(); if (!nome) { toast('Escreva o item'); return; }
+      const it = itemPorNome(nome), aj = ajustes();
+      put('ajustes', Object.assign(aj, { listaManual: (aj.listaManual || []).concat({ id: uid(), nome: it ? it.nome : titulo(nome), qtd: parseQtd(f.qtd.value) || 1, unidade: f.unidade.value }) }));
+      fecharFolha(); toast('Item posto na lista'); render();
+    });
+  });
+}
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act="lista-add"], [data-act="lista-tirar"], [data-act="ref-item"]'); if (!el) return;
+  e.preventDefault();
+  const act = el.dataset.act, id = el.dataset.id;
+  if (act === 'lista-add') formListaAdd();
+  if (act === 'lista-tirar') { const aj = ajustes(); put('ajustes', Object.assign(aj, { listaManual: (aj.listaManual || []).filter(x => x.id !== id) })); toast('Tirado da lista'); render(); }
+  if (act === 'ref-item') { const it = itemPorNome(id); if (it) formEstoque(it.id); else formEstoque(null, { nome: id, unidade: UNID_ESTOQUE.includes(el.dataset.u) ? el.dataset.u : 'un' }); setTimeout(() => { const c = $('#es-custo'); if (c) { c.scrollIntoView({ block: 'center' }); c.focus(); } }, 300); }
+});
+
+/* ================= itens pedidos pela Bia (dez/2026) ================= */
+const SEED41 = { morango: 'b1a00000-0000-4000-8000-0000000000c1', abacaxi: 'b1a00000-0000-4000-8000-0000000000c2', nutella: 'b1a00000-0000-4000-8000-0000000000c3', leitepo: 'b1a00000-0000-4000-8000-0000000000c4', kitkat: 'b1a00000-0000-4000-8000-0000000000c5' };
+function seedItens41() {
+  if (window.BIA_DEMO || cfg.seed41 || (ajustes().seeds || {}).itens41) return;
+  if (cfg.session && !cfg.lastPull) return; // espera a primeira sincronização
+  const itens = [
+    // id, nome, unidade de controle, quanto tem (na unidade de controle), conversões, valor de referência, quanto pôr na lista
+    [SEED41.morango, 'Morango', 'bandeja', 0, [], null, { qtd: 1, unidade: 'bandeja' }],
+    [SEED41.abacaxi, 'Abacaxi', 'un', 0, [], null, { qtd: 1, unidade: 'un' }],
+    [SEED41.nutella, 'Nutella', 'g', 700, [{ medida: 'pote', qtd: 750, unidade: 'g' }], { valor: 4700, qtd: 1, por: 'pote' }, null],
+    [SEED41.leitepo, 'Leite em pó', 'g', 0, [{ medida: 'lata', qtd: 380, unidade: 'g' }], null, { qtd: 1, unidade: 'lata' }],
+    [SEED41.kitkat, 'Kit Kat', 'un', 0, [{ medida: 'embalagem', qtd: 4, unidade: 'un' }], { valor: 1300, qtd: 1, por: 'embalagem' }, { qtd: 1, unidade: 'embalagem' }]
+  ];
+  const lista = [];
+  itens.forEach(([id, nome, unidade, qtd, conv, ref, naLista]) => {
+    let it = db.estoque[id] && !db.estoque[id].deleted ? db.estoque[id] : itemPorNome(nome);
+    if (!it) {
+      const custo = ref ? ref.valor / (converter(ref.qtd, ref.por, { unidade, conv }) || 1) : 0;
+      it = put('estoque', { id, nome, categoria: 'Ingrediente', unidade, qtd, minimo: 0, validade: '', conv, custo, custoRef: ref, movs: [{ d: nowIso(), q: qtd, m: 'Cadastro' }] });
+    } else {
+      const novasConv = conv.filter(c => !(it.conv || []).some(x => x.medida === c.medida));
+      if (novasConv.length) it.conv = (it.conv || []).concat(novasConv);
+      if (ref && !it.custoRef) { it.custoRef = ref; it.custo = ref.valor / (converter(ref.qtd, ref.por, it) || 1); }
+      const q = converter(qtd, unidade, it);
+      if (q != null && arred(q) !== arred(it.qtd || 0)) { movimentar(it, q - (it.qtd || 0), 'Informado pela Bia'); } else put('estoque', it);
+    }
+    if (naLista) lista.push({ id: uid(), nome: it.nome, qtd: naLista.qtd, unidade: naLista.unidade });
+  });
+  const aj = ajustes();
+  put('ajustes', Object.assign(aj, { listaManual: (aj.listaManual || []).concat(lista.filter(x => !(aj.listaManual || []).some(y => norm(y.nome) === norm(x.nome)))), seeds: Object.assign({}, aj.seeds, { itens41: true }) }));
+  cfg.seed41 = true; saveCfg();
+}

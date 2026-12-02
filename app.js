@@ -58,7 +58,7 @@ function qtdTexto(q, u) {
   const pu = plural ? u.replace(/^colher /, 'colheres ').replace(/^xícara$/, 'xícaras').replace(/^copo /, 'copos ').replace(/^(unidade|lata|caixa|gema|clara)$/, '$1s').replace(/^pacote$/, 'pacotes') : u;
   return t + ' ' + pu;
 }
-const UNID_COMPRA = ['un', 'kg', 'g', 'L', 'ml', 'lata', 'caixa', 'pacote', 'pote', 'dúzia', 'bandeja', 'fardo', 'rolo'];
+const UNID_COMPRA = ['un', 'kg', 'g', 'L', 'ml', 'lata', 'caixa', 'pacote', 'pote', 'embalagem', 'dúzia', 'bandeja', 'fardo', 'rolo'];
 
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
@@ -592,7 +592,7 @@ function vMais() {
     ${item('custos', I.financas, 'Gás, luz e gasolina', (() => { const r = rateioPote(); return r ? brl(r) + ' por pote de custos indiretos' : 'Custos indiretos divididos por pote'; })())}
   </div>
   <div class="list">
-    ${item('ia', I.spark, 'Assistente e inteligência artificial', cfg.iaOk && !cfg.iaOff ? 'Inteligência artificial ligada' : 'Comandos por voz · ligar a IA')}
+    ${item('ia', I.spark, 'Assistente', cfg.iaOk && !cfg.iaOff ? 'IA paga ligada' : 'Grátis: voz e app do Claude · IA paga opcional')}
     ${item('loja', I.store, 'Pedidos pelo link', 'Link para as clientes pedirem sozinhas')}
     ${item('empresa', I.pix, 'Empresa, Pix e mensagens', 'Chave Pix, lembretes e textos de cobrança')}
     ${item('sync', I.hist, 'Sincronização', cfg.session ? 'Conectado como ' + esc(cfg.session.email) : 'Dados só neste aparelho')}
@@ -1256,11 +1256,12 @@ function formCompra(id, preset) {
       }
       novasConv.forEach(([est, c]) => put('estoque', Object.assign(est, { conv: (est.conv || []).filter(x => x.medida !== c.medida).concat(c) })));
       const rec = Object.assign(orig || {}, { data: f.data.value || hoje(), local: f.local.value.trim(), categoria: f.categoria.value, itens: its, valor: its.reduce((s, i) => s + i.valor, 0) });
-      delete rec.item; delete rec.quantidade; delete rec.fornecedor; delete rec.limparLista;
+      delete rec.item; delete rec.quantidade; delete rec.fornecedor; delete rec.limparLista; delete rec.manualIds;
       if (!rec.id) rec.id = uid();
       aplicarCompraEstoque(rec, f.darEntrada.checked);
       put('compras', rec);
       if (preset && preset.limparLista) LS.set(K_LISTA, {});
+      if (preset && (preset.manualIds || []).length) { const aj = ajustes(); put('ajustes', Object.assign(aj, { listaManual: (aj.listaManual || []).filter(x => !preset.manualIds.includes(x.id)) })); }
       fecharFolha(); toast(f.darEntrada.checked ? 'Compra registrada e estoque atualizado' : 'Compra registrada'); render();
     });
   });
@@ -1689,6 +1690,7 @@ async function sincronizar(avisar) {
     }
     cfg.ultimaSync = nowIso(); syncErro = ''; saveCfg(); persist();
     if (!cfg.seed512) { seedFabricacao512(); mudou = true; }
+    if (!cfg.seed41) { seedItens41(); mudou = true; }
   } catch (e) {
     syncErro = e.message || 'Falha na sincronização';
   }
@@ -1912,12 +1914,12 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 60000);
 
 /* ================= início ================= */
-const VERSAO = '4.0.0';
+const VERSAO = '4.1.0';
 function iniciar() {
   montarCasca();
   ui._dia = hoje();
   if (window.BIA_DEMO && !list('pedidos').length && !list('sabores').length) carregarExemplo();
-  if (!cfg.session) seedFabricacao512();
+  if (!cfg.session) { seedFabricacao512(); seedItens41(); }
   render();
   if (conf.guia) manterTelaAcesa(true);
   if (cfg.session) sincronizar();
