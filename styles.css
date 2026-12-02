@@ -509,3 +509,8 @@ ol.passos .pill svg { width: 12px; height: 12px; }
 .preco-row select { background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 15px) 52%, calc(100% - 10px) 52%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 24px; }
 .preco-row :is(input, select):focus { border-color: var(--accent); }
 .preco-row .money input { padding-left: 34px; }
+
+.cp-conv { display: flex; flex-direction: column; gap: 6px; background: var(--warn-soft); border-radius: 10px; padding: 10px; font-size: 13.5px; }
+.cp-conv small { color: var(--muted); font-size: 12px; }
+.cp-conv-in { display: flex; align-items: center; gap: 8px; }
+.cp-conv-in input { width: 110px !important; }

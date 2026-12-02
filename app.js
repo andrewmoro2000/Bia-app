@@ -1175,7 +1175,7 @@ function formCompra(id, preset) {
       <div class="cp-sub"><input name="qtd" inputmode="decimal" value="${esc(fmtQtd(it.qtd, 'unidade') || '1')}" aria-label="Quantidade">
         <select name="unidade" aria-label="Unidade">${opts(UNID_COMPRA.includes(it.unidade) ? UNID_COMPRA : [it.unidade, ...UNID_COMPRA], it.unidade)}</select>
         <div class="money"><input name="valor" inputmode="decimal" placeholder="Valor pago" value="${moneyVal(it.valor)}" aria-label="Valor pago no produto"></div></div>
-      <div class="cp-hint"></div><div class="cp-hist" hidden></div></div>`;
+      <div class="cp-hint"></div><div class="cp-conv" hidden></div><div class="cp-hist" hidden></div></div>`;
   const html = `<form class="f" id="fComp">
     <div class="grid2">${fld('c-data', 'Data', inp('c-data', 'data', c.data, 'type="date"'))}${fld('c-cat', 'Categoria', sel('c-cat', 'categoria', CAT_COMPRA, c.categoria))}</div>
     ${fld('c-local', 'Onde comprou', inp('c-local', 'local', c.local, 'list="dl-local" placeholder="Ex.: Atacadão" autocomplete="off"'))}
@@ -1198,6 +1198,22 @@ function formCompra(id, preset) {
         t += `<span>Última vez: <b>${brl(u.unit)}/${esc(u.unidade)}</b> em ${esc(u.local || '—')} (${dataCurta(u.data)})${dif ? ` <em class="${dif > 0 ? 'down' : 'up'}">${dif > 0 ? 'mais caro' : 'mais barato'} ${brl(Math.abs(dif))}</em>` : ''}</span>
           <button type="button" class="link" data-hist>${I.hist} Ver histórico de compras (${h.length})</button>`;
       } else if (it.produto) t += `<span class="muted">Primeira compra deste produto</span>`;
+      // tamanho da embalagem: pergunta quando o estoque usa outra medida
+      const est = it.produto ? itemPorNome(it.produto) : null, cv = $('.cp-conv', r);
+      const entra = est ? converter(it.qtd, it.unidade, est) : null;
+      if (est && entra == null) {
+        const chave = est.id + '|' + it.unidade;
+        if (cv.dataset.k !== chave) {
+          cv.dataset.k = chave;
+          cv.innerHTML = `<span>Quanto tem <b>1 ${esc(it.unidade)}</b> de ${esc(est.nome)}?</span><div class="cp-conv-in"><input name="convq" inputmode="decimal" placeholder="Ex.: 500" aria-label="Tamanho da embalagem"><b>${esc(est.unidade)}</b></div><small>O estoque é controlado em ${esc(est.unidade)}. Respondendo uma vez, o app guarda e não pergunta mais.</small>`;
+        }
+        cv.hidden = false;
+        const q = parseQtd($('[name=convq]', cv).value);
+        if (q) t += `<span class="up">Entra no estoque: ${esc(qtdEst(it.qtd * q, est.unidade))}${it.valor ? ` · ${brl(it.valor / (it.qtd * q) * (['g', 'ml'].includes(est.unidade) ? 100 : 1))} ${['g', 'ml'].includes(est.unidade) ? 'a cada 100 ' + esc(est.unidade) : 'por ' + esc(est.unidade)}` : ''}</span>`;
+      } else {
+        cv.hidden = true; cv.dataset.k = '';
+        if (est && entra != null && unidN(it.unidade) !== est.unidade) t += `<span class="up">Entra no estoque: ${esc(qtdEst(entra, est.unidade))}</span>`;
+      }
       $('.cp-hint', r).innerHTML = t;
       const hb = $('.cp-hist', r); if (!hb.hidden) hb.innerHTML = h.map(linhaHist).join('');
     };
@@ -1217,6 +1233,15 @@ function formCompra(id, preset) {
       const its = $$('.cp-row', box).map(ler).filter(i => i.produto);
       if (!its.length) { toast('Digite pelo menos um produto'); return; }
       if (its.some(i => !i.valor)) { toast('Coloque o valor pago em cada produto'); return; }
+      const novasConv = [];
+      for (const r of $$('.cp-row', box)) {
+        const cv = $('.cp-conv', r); if (cv.hidden) continue;
+        const it = ler(r), est = itemPorNome(it.produto), q = parseQtd(($('[name=convq]', cv) || {}).value);
+        if (!est) continue;
+        if (!q) { if (f.darEntrada.checked) { toast(`Diga quanto tem 1 ${it.unidade} de ${est.nome}`); $('[name=convq]', cv).focus(); return; } continue; }
+        novasConv.push([est, { medida: it.unidade, qtd: q, unidade: est.unidade }]);
+      }
+      novasConv.forEach(([est, c]) => put('estoque', Object.assign(est, { conv: (est.conv || []).filter(x => x.medida !== c.medida).concat(c) })));
       const rec = Object.assign(orig || {}, { data: f.data.value || hoje(), local: f.local.value.trim(), categoria: f.categoria.value, itens: its, valor: its.reduce((s, i) => s + i.valor, 0) });
       delete rec.item; delete rec.quantidade; delete rec.fornecedor; delete rec.limparLista;
       if (!rec.id) rec.id = uid();
@@ -1871,7 +1896,7 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 60000);
 
 /* ================= início ================= */
-const VERSAO = '3.0.1';
+const VERSAO = '3.0.2';
 function iniciar() {
   montarCasca();
   ui._dia = hoje();
