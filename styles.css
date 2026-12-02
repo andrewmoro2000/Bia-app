@@ -502,3 +502,10 @@ ol.passos .pill svg { width: 12px; height: 12px; }
 .row .main .pill { align-self: flex-start; margin-top: 2px; }
 .card-actions .pill { margin-left: 2px; }
 .empty > svg { width: 44px; height: 44px; color: var(--accent); }
+
+.preco-row { display: grid; grid-template-columns: minmax(0, 1.4fr) auto 64px minmax(0, 1fr); gap: 8px; align-items: center; }
+.preco-row > span { color: var(--muted); font-weight: 600; font-size: 14px; }
+.preco-row :is(input, select) { width: 100%; min-width: 0; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 11px 10px; font-size: 16px; outline: none; -webkit-appearance: none; appearance: none; }
+.preco-row select { background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 15px) 52%, calc(100% - 10px) 52%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 24px; }
+.preco-row :is(input, select):focus { border-color: var(--accent); }
+.preco-row .money input { padding-left: 34px; }

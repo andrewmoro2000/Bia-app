@@ -262,7 +262,11 @@ function formEstoque(id, preset = {}) {
     ${fld('es-nome', 'Nome', inp('es-nome', 'nome', it.nome, 'placeholder="Ex.: Leite condensado" autocomplete="off"'), 'Use o mesmo nome das receitas e das compras, assim o app liga tudo sozinho.')}
     <div class="grid2">${fld('es-cat', 'Tipo', sel('es-cat', 'categoria', CAT_ESTOQUE, it.categoria))}${fld('es-un', 'Controlar em', sel('es-un', 'unidade', UNID_ESTOQUE.includes(it.unidade) ? UNID_ESTOQUE : [it.unidade, ...UNID_ESTOQUE], it.unidade))}</div>
     <div class="grid2">${fld('es-qtd', 'Quanto tem agora', inp('es-qtd', 'qtd', fmtQtd(it.qtd, 'g') || '0', 'inputmode="decimal"'))}${fld('es-min', 'Avisar quando tiver menos que', inp('es-min', 'minimo', it.minimo ? fmtQtd(it.minimo, 'g') : '', 'inputmode="decimal" placeholder="Opcional"'))}</div>
-    <div class="grid2">${fld('es-val', 'Validade', inp('es-val', 'validade', it.validade || '', 'type="date"'))}${fld('es-custo', 'Preço por unidade', moneyInp('es-custo', 'custo', it.custo), u ? 'Usado só sem compras' : 'Opcional')}</div>
+    ${fld('es-val', 'Validade', inp('es-val', 'validade', it.validade || '', 'type="date"'))}
+    <div class="fld"><label for="es-custo">Quanto pagou</label><div class="preco-row">${moneyInp('es-custo', 'custo', it.custoRef ? it.custoRef.valor : it.custo)}<span>por</span>
+      <input name="custoQtd" inputmode="decimal" value="${esc(it.custoRef ? fmtQtd(it.custoRef.qtd, 'g') : '1')}" aria-label="Quantidade">
+      <select name="custoPor" aria-label="Unidade do preço">${opts(UNID_ESTOQUE, it.custoRef ? it.custoRef.por : it.unidade)}</select></div>
+      <span class="hint" id="esPrecoHint">${u ? 'As compras registradas têm prioridade sobre este preço.' : 'Ex.: R$ 18,90 por 1 pacote. Se o pacote não é a unidade de controle, adicione a conversão abaixo (1 pacote = 500 g).'}</span></div>
     ${u ? `<div class="note"><div>Última compra: <b>${brl(u.unit)}/${esc(u.unidade)}</b> no ${esc(u.local || '—')} (${dataCurta(u.data)})${p ? ` · ${brl(p)} por ${esc(it.unidade)}` : ''}</div></div>` : ''}
     <div class="fld"><span class="lbl">Conversões de medida</span><div class="items" id="convs">${(it.conv || []).map(convRow).join('')}</div>
       <button type="button" class="btn soft" id="addConv">${I.plus}Adicionar conversão</button>
@@ -273,6 +277,21 @@ function formEstoque(id, preset = {}) {
     const f = $('#fEst', root), box = $('#convs', root);
     box.addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b) b.parentElement.remove(); });
     $('#addConv', root).addEventListener('click', () => box.insertAdjacentHTML('beforeend', convRow({ medida: 'xícara', qtd: '', unidade: f.unidade.value === 'kg' ? 'g' : f.unidade.value })));
+    const lerConv = () => $$('.conv-row', box).map(r => ({ medida: $('[name=cm]', r).value, qtd: parseQtd($('[name=cq]', r).value), unidade: $('[name=cu]', r).value })).filter(c => c.qtd > 0 && c.medida !== c.unidade);
+    const precoUn = () => {
+      const v = parseMoney(f.custo.value), q = parseQtd(f.custoQtd.value) || 1;
+      if (!v) return { ok: true, custo: 0 };
+      const fator = converter(q, f.custoPor.value, { unidade: f.unidade.value, conv: lerConv() });
+      return fator ? { ok: true, custo: v / fator } : { ok: false };
+    };
+    const dica = () => {
+      const r = precoUn(), h = $('#esPrecoHint', root);
+      if (!parseMoney(f.custo.value)) return;
+      const miudo = ['g', 'ml'].includes(f.unidade.value) && r.custo < 100;
+      h.innerHTML = r.ok ? (miudo ? `= <b>${brl(r.custo * 100)}</b> a cada 100 ${esc(f.unidade.value)}` : `= <b>${brl(r.custo)}</b> por ${esc(f.unidade.value)}`) +(parseQtd(f.qtd.value) ? ` · o que tem vale ${brl(r.custo * parseQtd(f.qtd.value))}` : '')
+        : `<span class="down">Falta a conversão: adicione “1 ${esc(f.custoPor.value)} = … ${esc(f.unidade.value)}” abaixo.</span>`;
+    };
+    f.addEventListener('input', dica); f.addEventListener('change', dica); box.addEventListener('click', () => setTimeout(dica, 0)); dica();
     ligarExcluir(root, () => { apagar('estoque', orig.id); fecharFolha(); toast('Item excluído'); render(); });
     f.addEventListener('submit', e => {
       e.preventDefault();
@@ -281,7 +300,10 @@ function formEstoque(id, preset = {}) {
       if (dup) { toast('Já existe “' + dup.nome + '” no estoque'); return; }
       const qtd = parseQtd(f.qtd.value);
       const conv = $$('.conv-row', box).map(r => ({ medida: $('[name=cm]', r).value, qtd: parseQtd($('[name=cq]', r).value), unidade: $('[name=cu]', r).value })).filter(c => c.qtd > 0 && c.medida !== c.unidade);
-      const rec = Object.assign(orig || { movs: [] }, { nome, categoria: f.categoria.value, unidade: f.unidade.value, minimo: parseQtd(f.minimo.value), validade: f.validade.value || '', custo: parseMoney(f.custo.value), conv });
+      const pr = precoUn();
+      if (!pr.ok) { toast('Adicione a conversão do ' + f.custoPor.value + ' para calcular o preço'); return; }
+      const valorPago = parseMoney(f.custo.value);
+      const rec = Object.assign(orig || { movs: [] }, { nome, categoria: f.categoria.value, unidade: f.unidade.value, minimo: parseQtd(f.minimo.value), validade: f.validade.value || '', custo: pr.custo, custoRef: valorPago ? { valor: valorPago, qtd: parseQtd(f.custoQtd.value) || 1, por: f.custoPor.value } : null, conv });
       const antes = orig ? orig.qtd || 0 : 0;
       if (arred(qtd) !== arred(antes)) rec.movs = [{ d: nowIso(), q: arred(qtd - antes), m: orig ? 'Ajuste manual' : 'Cadastro' }].concat(rec.movs || []).slice(0, 40);
       rec.qtd = arred(qtd);

@@ -1871,7 +1871,7 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 60000);
 
 /* ================= início ================= */
-const VERSAO = '3.0.0';
+const VERSAO = '3.0.1';
 function iniciar() {
   montarCasca();
   ui._dia = hoje();
