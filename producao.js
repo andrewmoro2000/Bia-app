@@ -846,3 +846,23 @@ function seedItens41() {
   put('ajustes', Object.assign(aj, { listaManual: (aj.listaManual || []).concat(lista.filter(x => !(aj.listaManual || []).some(y => norm(y.nome) === norm(x.nome)))), seeds: Object.assign({}, aj.seeds, { itens41: true }) }));
   cfg.seed41 = true; saveCfg();
 }
+
+/* ================= itens pedidos pela Bia (dez/2026, parte 2) ================= */
+const SEED42 = { manteiga: 'b1a00000-0000-4000-8000-0000000000d1', aluminio: 'b1a00000-0000-4000-8000-0000000000d2', embMilho: 'b1a00000-0000-4000-8000-0000000000d3' };
+function seedItens42() {
+  if (window.BIA_DEMO || cfg.seed42 || (ajustes().seeds || {}).itens42) return;
+  if (cfg.session && !cfg.lastPull) return;
+  const criar = (id, nome, unidade, categoria, conv, ref) => {
+    const ex = (db.estoque[id] && !db.estoque[id].deleted) ? db.estoque[id] : itemPorNome(nome);
+    if (ex) { if (ref && !ex.custoRef) put('estoque', Object.assign(ex, { custoRef: ref, custo: ref.valor / (converter(ref.qtd, ref.por, ex) || 1), conv: (ex.conv || []).concat(conv.filter(c => !(ex.conv || []).some(x => x.medida === c.medida))) })); return ex; }
+    return put('estoque', { id, nome, categoria, unidade, qtd: 0, minimo: 0, validade: '', conv, custoRef: ref, custo: ref ? ref.valor / (converter(ref.qtd, ref.por, { unidade, conv }) || 1) : 0, movs: [{ d: nowIso(), q: 0, m: 'Cadastro (contar e atualizar)' }] });
+  };
+  criar(SEED42.manteiga, 'Papel manteiga', 'rolo', 'Embalagem', [], null);
+  criar(SEED42.aluminio, 'Papel alumínio', 'rolo', 'Embalagem', [], null);
+  const emb = criar(SEED42.embMilho, 'Embalagem de alumínio 500 ml', 'un', 'Embalagem', [{ medida: 'pacote', qtd: 10, unidade: 'un' }], { valor: 1249, qtd: 1, por: 'pacote' });
+  // bolo de milho: 1 embalagem por bolo
+  const milho = list('sabores').find(s => norm(s.nome).includes('milho'));
+  if (milho && !(milho.composicao || []).some(c => c.estoqueId === emb.id)) put('sabores', Object.assign(milho, { composicao: (milho.composicao || []).concat({ tipo: 'item', estoqueId: emb.id, qtd: 1, unidade: 'un' }) }));
+  const aj = ajustes(); put('ajustes', Object.assign(aj, { seeds: Object.assign({}, aj.seeds, { itens42: true }) }));
+  cfg.seed42 = true; saveCfg();
+}
