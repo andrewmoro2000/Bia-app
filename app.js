@@ -531,6 +531,7 @@ function vFinancas() {
   }
   const cs = r.comp.map(normCompra).sort((a, b) => (a.data < b.data ? 1 : -1));
   html += `<div class="kpis"><div class="kpi"><span class="l">Gasto no mês</span><span class="n">${brl(r.gastos)}</span></div><div class="kpi"><span class="l">Compras</span><span class="n">${cs.length}</span></div></div>
+    <button class="conf-cta" data-act="colar-nota">${I.camera}<span><b>Registrar pela foto da nota</b><small>O Claude lê a nota e você cola aqui</small></span>${I.chev}</button>
     <button class="conf-cta soft" data-act="ir-sub" data-id="produtos">${I.hist}<span><b>Preços dos produtos</b><small>Último preço pago, onde comprou e histórico</small></span>${I.chev}</button>`;
   html += cs.length ? `<div class="list">${cs.map(x => `<button class="row" data-act="edit-compra" data-id="${x.id}"><span class="main"><span class="t">${esc(x.local || x.itens[0]?.produto || 'Compra')}${x.demo ? '<span class="demo-tag">exemplo</span>' : ''}</span>
       <span class="s">${dataCurta(x.data)} · ${x.itens.length} ${x.itens.length === 1 ? 'produto' : 'produtos'}: ${esc(x.itens.map(i => i.produto).join(', '))}</span></span>
@@ -1169,7 +1170,7 @@ function formCompra(id, preset) {
   c.itens.forEach(i => { if (i.unidade && !UNID_COMPRA.includes(i.unidade) && unidN(i.unidade) === 'un') i.unidade = 'un'; });
   const prods = Object.values(historicoProdutos()).map(p => p.nome).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const locais = Array.from(new Set(list('compras').map(x => normCompra(x).local).filter(Boolean))).sort();
-  const itemRow = it => `<div class="cp-row">
+  const itemRow = it => `<div class="cp-row"${it.emb ? ` data-embq="${esc(it.emb.qtd)}" data-embu="${esc(it.emb.unidade)}"` : ''}>
       <div class="cp-top"><input name="produto" list="dl-prod" placeholder="Produto (ex.: Leite condensado)" value="${esc(it.produto)}" autocomplete="off" aria-label="Produto">
       <button type="button" class="rm" data-rm aria-label="Remover produto">${I.x}</button></div>
       <div class="cp-sub"><input name="qtd" inputmode="decimal" value="${esc(fmtQtd(it.qtd, 'unidade') || '1')}" aria-label="Quantidade">
@@ -1188,7 +1189,8 @@ function formCompra(id, preset) {
     <div class="form-actions"><button class="btn primary block">${orig ? 'Salvar' : 'Registrar compra'}</button>${orig ? btnExcluir() : ''}</div></form>`;
   abrirFolha(orig ? 'Compra' : 'Nova compra', html, root => {
     const f = $('#fComp', root), box = $('#cpItens', root);
-    const ler = r => ({ produto: $('[name=produto]', r).value.trim(), qtd: parseQtd($('[name=qtd]', r).value) || 1, unidade: $('[name=unidade]', r).value, valor: parseMoney($('[name=valor]', r).value) });
+    const ler = r => Object.assign({ produto: $('[name=produto]', r).value.trim(), qtd: parseQtd($('[name=qtd]', r).value) || 1, unidade: $('[name=unidade]', r).value, valor: parseMoney($('[name=valor]', r).value) },
+      r.dataset.embq ? { emb: { qtd: Number(r.dataset.embq), unidade: r.dataset.embu } } : {});
     const dica = r => {
       const it = ler(r), h = it.produto ? historicoDe(it.produto, orig && orig.id) : [];
       let t = '';
@@ -1211,7 +1213,8 @@ function formCompra(id, preset) {
         const chave = est.id + '|' + it.unidade;
         if (cv.dataset.k !== chave) {
           cv.dataset.k = chave;
-          cv.innerHTML = `<span>Quanto tem <b>1 ${esc(it.unidade)}</b> de ${esc(est.nome)}?</span><div class="cp-conv-in"><input name="convq" inputmode="decimal" placeholder="Ex.: 500" aria-label="Tamanho da embalagem"><b>${esc(est.unidade)}</b></div><small>O estoque é controlado em ${esc(est.unidade)}. Respondendo uma vez, o app guarda e não pergunta mais.</small>`;
+          const fe = it.emb ? fatorDireto(it.emb.unidade, est.unidade) : null, pre = fe ? fmtQtd(it.emb.qtd * fe, 'g') : '';
+          cv.innerHTML = `<span>Quanto tem <b>1 ${esc(it.unidade)}</b> de ${esc(est.nome)}?</span><div class="cp-conv-in"><input name="convq" inputmode="decimal" placeholder="Ex.: 500" value="${esc(pre)}" aria-label="Tamanho da embalagem"><b>${esc(est.unidade)}</b></div><small>${pre ? 'Valor lido da nota. Confira antes de salvar.' : 'O estoque é controlado em ' + esc(est.unidade) + '. Respondendo uma vez, o app guarda e não pergunta mais.'}</small>`;
         }
         cv.hidden = false;
         const q = parseQtd($('[name=convq]', cv).value);
@@ -1903,7 +1906,7 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 60000);
 
 /* ================= início ================= */
-const VERSAO = '3.1.0';
+const VERSAO = '3.2.0';
 function iniciar() {
   montarCasca();
   ui._dia = hoje();

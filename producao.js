@@ -144,7 +144,10 @@ function aplicarCompraEstoque(compra, darEntrada) {
   if (!darEntrada || compra.deleted) return compra;
   (compra.itens || []).forEach(i => {
     let it = itemPorNome(i.produto);
-    if (!it) it = put('estoque', { nome: i.produto, unidade: unidN(i.unidade) || 'un', qtd: 0, minimo: 0, categoria: compra.categoria === 'Embalagens' ? 'Embalagem' : 'Ingrediente', movs: [], demo: compra.demo });
+    if (!it) {
+      const emb = i.emb && i.emb.qtd > 0 && FAM[i.emb.unidade] && !FAM[unidN(i.unidade)] ? i.emb : null;
+      it = put('estoque', { nome: i.produto, unidade: emb ? emb.unidade : unidN(i.unidade) || 'un', qtd: 0, minimo: 0, categoria: compra.categoria === 'Embalagens' ? 'Embalagem' : 'Ingrediente', conv: emb ? [{ medida: unidN(i.unidade), qtd: emb.qtd, unidade: emb.unidade }] : [], movs: [], demo: compra.demo });
+    }
     const q = converter(i.qtd || 0, i.unidade, it);
     if (q == null) return;
     movimentar(it, q, 'Compra ' + (compra.local ? 'no ' + compra.local : '') + ' (' + dataCurta(compra.data) + ')');
@@ -569,3 +572,87 @@ document.addEventListener('click', e => {
   if (el.closest('#sheet')) { sheetOnClose = () => verHistoricoIdeal(id); fecharFolha(); } else verHistoricoIdeal(id);
 });
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.ideal-chip')) { e.preventDefault(); e.target.click(); } });
+
+
+/* ================= compra pela foto da nota (via Claude) ================= */
+const UN_ALIAS = { und: 'un', unid: 'un', unidade: 'un', unidades: 'un', uni: 'un', pc: 'un', pç: 'un', 'peça': 'un', 'peças': 'un', latas: 'lata', caixas: 'caixa', cx: 'caixa', pacotes: 'pacote', pct: 'pacote', pcte: 'pacote', potes: 'pote', 'dúzias': 'dúzia', duzia: 'dúzia', bandejas: 'bandeja', fardos: 'fardo', rolos: 'rolo', l: 'L', lt: 'L', litro: 'L', litros: 'L', quilo: 'kg', quilos: 'kg', gramas: 'g', gr: 'g' };
+const normUn = u => { u = String(u || '').trim().replace(/\.$/, ''); const lu = u.toLowerCase(); return UN_ALIAS[lu] || (UNID_COMPRA.includes(lu) ? lu : lu === 'l' ? 'L' : u || 'un'); };
+const numNota = s => { s = String(s || '').trim(); if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, ''); return parseQtd(s); };
+function lerTextoNota(txt) {
+  const r = { itens: [] };
+  String(txt || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach(l => {
+    if (/^(```|BIA-COMPRA)/i.test(l)) return;
+    const m = l.match(/^(data|local|loja|mercado|categoria)\s*:\s*(.+)$/i);
+    if (m) {
+      const k = m[1].toLowerCase(), v = m[2].trim();
+      if (k === 'data') { const d = v.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/), iso = v.match(/\d{4}-\d{2}-\d{2}/); r.data = iso ? iso[0] : d ? (d[3].length === 2 ? '20' + d[3] : d[3]) + '-' + pad(d[2]) + '-' + pad(d[1]) : ''; }
+      else if (k === 'categoria') r.categoria = CAT_COMPRA.find(c => norm(c) === norm(v)) || 'Ingredientes';
+      else r.local = v;
+      return;
+    }
+    if (!l.includes('|')) return;
+    const c = l.split('|').map(x => x.trim());
+    if (c.length < 4 || !c[0] || /^produto$/i.test(c[0])) return;
+    const item = { produto: c[0].replace(/^[-*•\d.)\s]+(?=\D)/, '').trim(), qtd: numNota(c[1]) || 1, unidade: normUn(c[2]), valor: parseMoney(c[3]) };
+    const e = c[4] && c[4].match(/([\d.,]+)\s*([A-Za-zçÇ]+)/);
+    if (e) { const un = normUn(e[2]); if (FAM[un]) item.emb = { qtd: numNota(e[1]), unidade: un }; }
+    if (item.produto && item.valor > 0) r.itens.push(item);
+  });
+  return r;
+}
+function pedidoParaClaude() {
+  const nomes = list('estoque').filter(i => !i.demo).map(i => i.nome).sort((x, y) => x.localeCompare(y, 'pt-BR'));
+  return `Leia a foto da nota fiscal que vou mandar e me devolva SOMENTE um bloco de texto neste formato, para eu colar no Bia App:
+
+BIA-COMPRA
+data: DD/MM/AAAA
+local: nome do mercado
+categoria: Ingredientes
+Produto | quantidade | unidade | valor total pago | tamanho de 1 embalagem
+
+Regras:
+- Uma linha por produto, separando os campos com a barra vertical |.
+- unidade: un, kg, g, L, ml, lata, caixa, pacote, pote, dúzia, bandeja, fardo ou rolo.
+- valor total pago = o que paguei naquela linha, já com descontos. Use vírgula nos centavos (ex.: 37,80) e não use ponto de milhar.
+- tamanho de 1 embalagem: o peso ou volume de uma unidade quando aparecer na descrição (ex.: 500 g, 395 g, 1 L). Se não souber, deixe vazio.
+- categoria: Ingredientes, Embalagens, Gás e energia, Transporte, Equipamentos ou Outros (a que tiver mais itens).
+- Escreva o nome do produto de forma simples, sem códigos.${nomes.length ? ' Quando for um destes itens do meu estoque, use exatamente o mesmo nome: ' + nomes.join(', ') + '.' : ''}
+- Se alguma coisa estiver ilegível, escreva a linha mesmo assim e me avise embaixo do bloco.`;
+}
+function colarNota() {
+  abrirFolha('Compra pela foto da nota', `<ol class="passos-nota">
+      <li><b>Copie o pedido</b> e abra o app do Claude.<button type="button" class="btn primary block" id="ntCopiar">${I.copy}Copiar pedido para o Claude</button><div class="copia" id="ntPedido" hidden></div></li>
+      <li><b>No Claude</b>, cole o pedido, anexe a foto da nota e envie.</li>
+      <li><b>Copie a resposta</b> do Claude (o bloco que começa com BIA-COMPRA) e volte aqui.</li>
+      <li><b>Cole abaixo</b> e toque em Montar compra.
+        <textarea id="ntTexto" rows="7" placeholder="BIA-COMPRA&#10;data: 02/12/2026&#10;local: Atacadão&#10;Leite condensado | 12 | lata | 89,40 | 395 g"></textarea>
+        <div class="card-actions"><button type="button" class="btn soft" id="ntColar">${I.copy}Colar</button><button type="button" class="btn primary" id="ntMontar">${I.check}Montar compra</button></div>
+        <p class="hint" id="ntInfo"></p></li></ol>
+    <p class="hint">Na próxima tela você confere cada produto e o preço antes de salvar. Ao salvar, o estoque é atualizado.</p>`, root => {
+    const ta = $('#ntTexto', root), info = $('#ntInfo', root);
+    try { const salvo = sessionStorage.getItem('bia.nota'); if (salvo) ta.value = salvo; } catch (e) {}
+    const atualizar = () => {
+      try { sessionStorage.setItem('bia.nota', ta.value); } catch (e) {}
+      const r = lerTextoNota(ta.value);
+      info.textContent = ta.value.trim() ? (r.itens.length ? `${r.itens.length} ${r.itens.length === 1 ? 'produto encontrado' : 'produtos encontrados'} · total ${brl(r.itens.reduce((s, i) => s + i.valor, 0))}` : 'Nenhum produto encontrado. Confira se colou o bloco inteiro.') : '';
+    };
+    ta.addEventListener('input', atualizar); atualizar();
+    $('#ntCopiar', root).addEventListener('click', () => {
+      const txt = pedidoParaClaude(), box = $('#ntPedido', root);
+      const mostrar = () => { box.textContent = txt; box.hidden = false; const rg = document.createRange(); rg.selectNodeContents(box); const s = getSelection(); s.removeAllRanges(); s.addRange(rg); toast('Texto selecionado: toque em Copiar'); };
+      try { navigator.clipboard.writeText(txt).then(() => toast('Pedido copiado! Agora abra o Claude.'), mostrar); } catch (e) { mostrar(); }
+    });
+    $('#ntColar', root).addEventListener('click', async () => {
+      try { const t = await navigator.clipboard.readText(); if (t) { ta.value = t; atualizar(); return; } } catch (e) {}
+      ta.focus(); toast('Toque e segure no campo e escolha Colar');
+    });
+    $('#ntMontar', root).addEventListener('click', () => {
+      const r = lerTextoNota(ta.value);
+      if (!r.itens.length) { toast('Nenhum produto encontrado no texto colado'); ta.focus(); return; }
+      try { sessionStorage.removeItem('bia.nota'); } catch (e) {}
+      sheetOnClose = () => formCompra(null, { data: r.data || hoje(), local: r.local || '', categoria: r.categoria || 'Ingredientes', itens: r.itens });
+      fecharFolha();
+    });
+  });
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-act="colar-nota"]')) colarNota(); });
