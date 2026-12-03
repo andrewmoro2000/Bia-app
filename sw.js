@@ -1,5 +1,5 @@
 /* Service worker: guarda o app no aparelho para abrir sem internet. */
-const CACHE = 'bia-app-v4.2.1';
+const CACHE = 'bia-app-v4.2.2';
 const ARQUIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'producao.js', 'ia.js', 'config.js', 'vendor/qrcode.js', 'manifest.webmanifest',
   'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo-240.png', 'icons/logo.png'];
 

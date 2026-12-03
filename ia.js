@@ -386,34 +386,59 @@ function esquemaGemini(sc) {
 }
 const G_FERRAMENTAS = () => [{ functionDeclarations: IA_FERRAMENTAS.map(f => ({ name: f.name, description: f.description, parameters: esquemaGemini(f.input_schema) })) }];
 const G_SISTEMA = () => IA_SISTEMA + '\n\nPrivacidade: nos dados que você recebe, as clientes aparecem só com as iniciais. Quando a pessoa disser o nome de uma cliente, use o nome como ela disse.';
-async function escolherModeloGemini(key) {
+let _gModelos = null;
+async function modelosGemini(key) {
+  if (_gModelos && _gModelos.key === key) return _gModelos.lista;
   const r = await fetch(`${G_URL}/models?pageSize=200`, { headers: { 'x-goog-api-key': key } });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((j.error && j.error.message) || 'Não consegui listar os modelos do Gemini.');
-  const ok = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /flash/i.test(m.name) && !/image|tts|audio|live|lite|embed|exp|preview|thinking/i.test(m.name));
   const ver = n => (n.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1] * 1;
-  ok.sort((x, y) => ver(y.name) - ver(x.name));
-  if (!ok.length) throw new Error('Nenhum modelo Gemini disponível para esta chave.');
-  return ok[0].name.replace(/^models\//, '');
+  // flash primeiro (melhor), depois flash-lite (mais leve), do mais novo para o mais antigo
+  const lista = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini-[\d.]+-flash/i.test(m.name) && !/image|tts|audio|live|embed|exp|preview|thinking/i.test(m.name))
+    .map(m => m.name.replace(/^models\//, ''))
+    .sort((x, y) => (/lite/.test(x) - /lite/.test(y)) || ver(y) - ver(x));
+  _gModelos = { key, lista };
+  return lista;
 }
-async function chamarGemini(contents, tentativa = 0) {
-  const g = geminiCfg();
-  const res = await fetch(`${G_URL}/models/${encodeURIComponent(g.model)}:generateContent`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': g.key },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: G_SISTEMA() }] }, contents, tools: G_FERRAMENTAS(), generationConfig: { temperature: 0.3 } })
-  });
-  const j = await res.json().catch(() => ({}));
-  if (res.ok) return j;
+async function escolherModeloGemini(key) {
+  const l = await modelosGemini(key);
+  if (!l.length) throw new Error('Nenhum modelo Gemini disponível para esta chave.');
+  return l[0];
+}
+const esperar = ms => new Promise(r => setTimeout(r, ms));
+async function chamarGemini(contents, tent = 0, modelo = null) {
+  const g = geminiCfg(), m = modelo || g.model;
+  let res, j;
+  try {
+    res = await fetch(`${G_URL}/models/${encodeURIComponent(m)}:generateContent`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': g.key },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: G_SISTEMA() }] }, contents, tools: G_FERRAMENTAS(), generationConfig: { temperature: 0.3 } })
+    });
+    j = await res.json().catch(() => ({}));
+  } catch (e) { throw new Error('Sem conexão com o Gemini. Confira a internet.'); }
+  if (res.ok) { j._modelo = m; return j; }
   const msg = (j.error && j.error.message) || '';
-  if ((res.status === 404 || /not found|not supported/i.test(msg)) && tentativa === 0) {
-    const modelo = await escolherModeloGemini(g.key);
-    put('ajustes', Object.assign(ajustes(), { gemini: Object.assign(geminiCfg(), { model: modelo }) }));
-    return chamarGemini(contents, 1);
+  // modelo que não existe mais: escolhe outro e guarda
+  if ((res.status === 404 || /not found|is not supported/i.test(msg)) && !modelo && tent === 0) {
+    const novo = await escolherModeloGemini(g.key);
+    put('ajustes', Object.assign(ajustes(), { gemini: Object.assign(geminiCfg(), { model: novo }) }));
+    return chamarGemini(contents, 1, novo);
   }
-  if (res.status === 429) throw new Error('O limite grátis do Gemini acabou por agora. Tente mais tarde ou use “Copiar para o Claude”.');
-  if (res.status === 400 && /api key/i.test(msg)) throw new Error('A chave do Gemini está errada. Confira em Mais → Assistente.');
-  if (res.status === 403) throw new Error('A chave do Gemini não tem permissão. Crie outra em aistudio.google.com.');
-  throw new Error('Gemini: ' + (msg || 'erro ' + res.status));
+  // sobrecarga ou limite do modelo: espera, tenta de novo e depois troca de modelo grátis
+  const sobrecarga = res.status === 503 || res.status === 500 || /high demand|overloaded|unavailable|try again later/i.test(msg);
+  const limite = res.status === 429;
+  if ((sobrecarga || limite) && tent < 4) {
+    if (sobrecarga && tent === 0) { await esperar(1500); return chamarGemini(contents, 1, m); }
+    let lista = [];
+    try { lista = await modelosGemini(g.key); } catch (e) {}
+    const prox = lista[lista.indexOf(m) + 1] || lista.find(x => x !== m && x !== g.model);
+    if (prox && prox !== m) return chamarGemini(contents, tent + 1, prox);
+  }
+  if (sobrecarga) throw new Error('O Gemini está com muita procura agora. Tente de novo em alguns minutos.');
+  if (limite) throw new Error('O limite grátis do Gemini acabou por hoje. Amanhã volta; até lá, use “Copiar para o Claude”.');
+  if (/api key|api_key|invalid.*key|unauthenticated/i.test(msg) || res.status === 401) throw new Error('A chave do Gemini não foi aceita. Confira se copiou inteira em Mais → Assistente.');
+  if (res.status === 403) throw new Error('A chave do Gemini não tem permissão. Crie outra em aistudio.google.com/apikey.');
+  throw new Error('O Gemini respondeu com erro (' + res.status + '). Tente de novo.');
 }
 async function conversarGemini(texto, imagem) {
   const parts = [];
@@ -670,9 +695,8 @@ function vIA() {
         try {
           const r = await chamarGemini([{ role: 'user', parts: [{ text: 'Responda só: tudo certo' }] }]);
           const t = ((r.candidates || [])[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join(' ').trim();
-          out.innerHTML = `<span class="up">Funcionando! (${esc(geminiCfg().model)}) Resposta: “${esc(t)}”</span>`;
-        } catch (er) { out.innerHTML = `<span class="down">${esc(er.message)}</span>`; }
-        bt.disabled = false;
+          render(); const o2 = $('#gRes'); if (o2) o2.innerHTML = `<span class="up">Funcionando! Modelo ${esc(r._modelo || geminiCfg().model)} respondeu: “${esc(t)}”</span>`;
+        } catch (er) { render(); const o2 = $('#gRes'); if (o2) o2.innerHTML = `<span class="down">${esc(er.message)}</span>`; }
       });
       const lig = $('#iaLigada'); if (lig) lig.addEventListener('change', () => { cfg.iaOff = !lig.checked; saveCfg(); render(); });
       const bt = $('#iaTestar'); if (!bt) return;
