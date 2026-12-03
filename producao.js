@@ -877,3 +877,17 @@ function seedItens43() {
   const aj = ajustes(); put('ajustes', Object.assign(aj, { seeds: Object.assign({}, aj.seeds, { itens43: true }) }));
   cfg.seed43 = true; saveCfg();
 }
+
+/* ================= ajuste pedido pela Bia: Kit Kat R$ 3,50 a embalagem ================= */
+function seedItens44() {
+  if (window.BIA_DEMO || cfg.seed44 || (ajustes().seeds || {}).itens44) return;
+  if (cfg.session && !cfg.lastPull) return;
+  const it = (db.estoque[SEED41.kitkat] && !db.estoque[SEED41.kitkat].deleted) ? db.estoque[SEED41.kitkat] : itemPorNome('Kit Kat');
+  if (it) {
+    const conv = (it.conv || []).some(c => c.medida === 'embalagem') ? it.conv : (it.conv || []).concat({ medida: 'embalagem', qtd: 4, unidade: 'un' });
+    const ref = { valor: 350, qtd: 1, por: 'embalagem' };
+    put('estoque', Object.assign(it, { conv, custoRef: ref, custo: 350 / (converter(1, 'embalagem', Object.assign({}, it, { conv })) || 1) }));
+  }
+  const aj = ajustes(); put('ajustes', Object.assign(aj, { seeds: Object.assign({}, aj.seeds, { itens44: true }) }));
+  cfg.seed44 = true; saveCfg();
+}
