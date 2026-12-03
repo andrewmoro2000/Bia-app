@@ -578,3 +578,5 @@ ol.passos .pill svg { width: 12px; height: 12px; }
 .ideal-chip { white-space: normal; }
 details.sec summary { cursor: pointer; padding: 6px 0; }
 details.sec[open] summary { margin-bottom: 8px; }
+.bolha.carregando { flex-wrap: wrap; align-items: center; }
+.bolha.carregando[data-txt]:not([data-txt=""])::after { content: attr(data-txt); font-size: 13px; color: var(--muted); margin-left: 6px; }

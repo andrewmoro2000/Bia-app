@@ -406,18 +406,45 @@ async function escolherModeloGemini(key) {
   return l[0];
 }
 const esperar = ms => new Promise(r => setTimeout(r, ms));
+/* pensar menos = responder mais rápido (cada geração do Gemini aceita um ajuste diferente) */
+let _semThinking = {};
+function configGeracao(m) {
+  const c = { temperature: 0.3 };
+  if (_semThinking[m]) return c;
+  if (/gemini-2\.5-flash/.test(m)) c.thinkingConfig = { thinkingBudget: 0 };
+  else if (/gemini-[3-9]/.test(m)) c.thinkingConfig = { thinkingLevel: 'low' };
+  return c;
+}
+function statusIA(t) { const b = $('#iaLoad'); if (b) b.dataset.txt = t || ''; }
 async function chamarGemini(contents, tent = 0, modelo = null) {
   const g = geminiCfg(), m = modelo || g.model;
-  let res, j;
+  const comFoto = JSON.stringify(contents).includes('inlineData');
+  const prazo = comFoto ? 45000 : 25000;
+  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), prazo);
+  let res, j, demorou = false;
+  statusIA(tent ? 'Tentando outro modelo do Gemini…' : comFoto ? 'Lendo a foto…' : 'Pensando…');
   try {
     res = await fetch(`${G_URL}/models/${encodeURIComponent(m)}:generateContent`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': g.key },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: G_SISTEMA() }] }, contents, tools: G_FERRAMENTAS(), generationConfig: { temperature: 0.3 } })
+      method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': g.key },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: G_SISTEMA() }] }, contents, tools: G_FERRAMENTAS(), generationConfig: configGeracao(m) })
     });
     j = await res.json().catch(() => ({}));
-  } catch (e) { throw new Error('Sem conexão com o Gemini. Confira a internet.'); }
+  } catch (e) {
+    if (e.name !== 'AbortError') { clearTimeout(timer); throw new Error('Sem conexão com o Gemini. Confira a internet.'); }
+    demorou = true;
+  }
+  clearTimeout(timer);
+  if (demorou) {
+    if (tent < 2) {
+      let lista = []; try { lista = await modelosGemini(g.key); } catch (e) {}
+      const prox = lista.find(x => x !== m && /lite/.test(x)) || lista.find(x => x !== m);
+      if (prox) return chamarGemini(contents, tent + 1, prox);
+    }
+    throw new Error('O Gemini demorou demais para responder. Tente de novo daqui a pouco.');
+  }
   if (res.ok) { j._modelo = m; return j; }
   const msg = (j.error && j.error.message) || '';
+  if (res.status === 400 && /thinking/i.test(msg) && !_semThinking[m]) { _semThinking[m] = true; return chamarGemini(contents, tent, m); }
   // modelo que não existe mais: escolhe outro e guarda
   if ((res.status === 404 || /not found|is not supported/i.test(msg)) && !modelo && tent === 0) {
     const novo = await escolherModeloGemini(g.key);
@@ -589,7 +616,7 @@ async function processar(texto, imagem) {
   } catch (e) { bolha('ia', 'Deu um erro: ' + e.message); }
   iaEstado.ocupado = false; carregando(false);
 }
-function carregando(on) { const b = $('#iaLoad'); if (b) b.hidden = !on; const s = $('#iaEnviar'); if (s) s.disabled = on; }
+function carregando(on) { const b = $('#iaLoad'); if (b) { b.hidden = !on; if (!on) b.dataset.txt = ''; } const s = $('#iaEnviar'); if (s) s.disabled = on; }
 function abrirAssistente() {
   const modoIA = geminiAtivo() || (iaDisponivel() && cfg.iaOk);
   abrirFolha('Assistente', `<div class="ia-wrap">
