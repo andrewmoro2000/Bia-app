@@ -580,3 +580,7 @@ details.sec summary { cursor: pointer; padding: 6px 0; }
 details.sec[open] summary { margin-bottom: 8px; }
 .bolha.carregando { flex-wrap: wrap; align-items: center; }
 .bolha.carregando[data-txt]:not([data-txt=""])::after { content: attr(data-txt); font-size: 13px; color: var(--muted); margin-left: 6px; }
+.conv-row :is(input, select) { font-size: 16px; }
+.conv-row { grid-template-columns: auto minmax(0, 1.3fr) auto minmax(0, .9fr) minmax(0, .9fr) 30px; gap: 5px; padding: 8px; }
+.sheet-body { touch-action: pan-y; }
+.conv-row { grid-template-columns: auto minmax(0, 1.8fr) auto minmax(0, .7fr) minmax(0, .8fr) 28px; }
