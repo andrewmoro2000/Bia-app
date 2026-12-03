@@ -866,3 +866,14 @@ function seedItens42() {
   const aj = ajustes(); put('ajustes', Object.assign(aj, { seeds: Object.assign({}, aj.seeds, { itens42: true }) }));
   cfg.seed42 = true; saveCfg();
 }
+
+/* ================= itens pedidos pela Bia (dez/2026, parte 3) ================= */
+function seedItens43() {
+  if (window.BIA_DEMO || cfg.seed43 || (ajustes().seeds || {}).itens43) return;
+  if (cfg.session && !cfg.lastPull) return;
+  const id = 'b1a00000-0000-4000-8000-0000000000e1';
+  if (!(db.estoque[id] && !db.estoque[id].deleted) && !itemPorNome('Achocolatado'))
+    put('estoque', { id, nome: 'Achocolatado', categoria: 'Ingrediente', unidade: 'g', qtd: 0, minimo: 0, validade: '', conv: [], custo: 0, movs: [{ d: nowIso(), q: 0, m: 'Cadastro (contar e atualizar)' }] });
+  const aj = ajustes(); put('ajustes', Object.assign(aj, { seeds: Object.assign({}, aj.seeds, { itens43: true }) }));
+  cfg.seed43 = true; saveCfg();
+}

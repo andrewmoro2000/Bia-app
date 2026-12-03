@@ -1692,6 +1692,7 @@ async function sincronizar(avisar) {
     if (!cfg.seed512) { seedFabricacao512(); mudou = true; }
     if (!cfg.seed41) { seedItens41(); mudou = true; }
     if (!cfg.seed42) { seedItens42(); mudou = true; }
+    if (!cfg.seed43) { seedItens43(); mudou = true; }
   } catch (e) {
     syncErro = e.message || 'Falha na sincronização';
   }
@@ -1915,12 +1916,12 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 60000);
 
 /* ================= início ================= */
-const VERSAO = '4.2.0';
+const VERSAO = '4.2.1';
 function iniciar() {
   montarCasca();
   ui._dia = hoje();
   if (window.BIA_DEMO && !list('pedidos').length && !list('sabores').length) carregarExemplo();
-  if (!cfg.session) { seedFabricacao512(); seedItens41(); seedItens42(); }
+  if (!cfg.session) { seedFabricacao512(); seedItens41(); seedItens42(); seedItens43(); }
   render();
   if (conf.guia) manterTelaAcesa(true);
   if (cfg.session) sincronizar();
