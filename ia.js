@@ -7,7 +7,7 @@ I.spark = sv('<path d="M12 3l1.8 4.6L18.5 9.5l-4.7 1.9L12 16l-1.8-4.6L5.5 9.5l4.
 I.mic = sv('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>');
 I.send = sv('<path d="M4 12 20 4l-6 16-2.5-6.5z"/><path d="M11.5 13.5 20 4"/>');
 
-const iaEstado = { msgs: [], hist: [], pendente: null, ocupado: false, aberto: false, ouvindo: null };
+const iaEstado = { msgs: [], hist: [], gHist: [], pendente: null, ocupado: false, aberto: false, ouvindo: null };
 const botaoAssistente = () => `<button class="assist-btn" data-act="assistente" aria-label="Abrir assistente">${I.spark}</button>`;
 
 /* ================= utilidades de texto ================= */
@@ -176,18 +176,19 @@ const ACOES = {
 };
 
 /* ---------- leitura de dados (para responder dúvidas) ---------- */
-function consultarDados(assunto) {
+function consultarDados(assunto, anon) {
   const L = [];
+  const nomeC = p => anon ? 'Cliente ' + iniciais(get('clientes', p.clienteId)?.nome || '?') : nomeCliente(p);
   switch (assunto) {
     case 'estoque': list('estoque').sort(byNome).forEach(i => L.push(`${i.nome}: ${qtdEst(i.qtd || 0, i.unidade)}${i.minimo ? ', mínimo ' + qtdEst(i.minimo, i.unidade) : ''}${(i.conv || []).length ? ', conversões: ' + i.conv.map(c => `1 ${c.medida} = ${c.qtd} ${c.unidade}`).join('; ') : ''}${precoItem(i) ? ', preço ' + brl(precoItem(i)) + '/' + i.unidade : ''}${i.validade ? ', validade ' + i.validade : ''}`)); break;
     case 'sabores': saboresOrdenados().forEach(s => L.push(`${s.nome}: preço ${brl(s.preco)}, custo real ${brl(custoPote(s))}, ${s.ativo === false ? 'fora do cardápio' : 'no cardápio'}${(s.composicao || []).length ? ', composição: ' + s.composicao.map(c => c.tipo === 'ficha' ? (get('fichas', c.fichaId) || {}).nome + ' rende ' + c.potes : qtdEst(c.qtd, c.unidade) + ' de ' + (get('estoque', c.estoqueId) || {}).nome).join('; ') : ''}`)); break;
     case 'receitas': list('fichas').sort(byNome).forEach(f => L.push(`${f.nome}${f.rendimento ? ' (rende ' + f.rendimento + ' potes)' : ''}: ${(f.ingredientes || []).map(i => qtdTexto(i.qtd, i.unidade) + ' de ' + i.nome).join('; ') || 'sem ingredientes'}${(f.passos || []).length ? ' | ' + f.passos.length + ' passos' : ''}`)); break;
-    case 'pedidos': list('pedidos').filter(p => !['entregue', 'cancelado'].includes(p.status)).sort((a, b) => (a.entrega > b.entrega ? 1 : -1)).forEach(p => L.push(`${nomeCliente(p)}: ${resumoItens(p)}, entrega ${p.entrega}, ${STATUS[p.status].nome}, total ${brl(totalPedido(p))}, falta pagar ${brl(saldo(p))}`)); break;
-    case 'cobrancas': cobrancas().forEach(x => L.push(`${nomeCliente(x.p)}: ${brl(x.s)}, vence ${x.v}${x.d < 0 ? ' (atrasado)' : ''}`)); break;
+    case 'pedidos': list('pedidos').filter(p => !['entregue', 'cancelado'].includes(p.status)).sort((a, b) => (a.entrega > b.entrega ? 1 : -1)).forEach(p => L.push(`${nomeC(p)}: ${resumoItens(p)}, entrega ${p.entrega}, ${STATUS[p.status].nome}, total ${brl(totalPedido(p))}, falta pagar ${brl(saldo(p))}`)); break;
+    case 'cobrancas': cobrancas().forEach(x => L.push(`${nomeC(x.p)}: ${brl(x.s)}, vence ${x.v}${x.d < 0 ? ' (atrasado)' : ''}`)); break;
     case 'financas': { const r = resumoMes(mesAtual()), ant = resumoMes(mesShift(mesAtual(), -1)), meta = metaDo(mesAtual()); L.push(`Mês atual: recebido ${brl(r.recebido)}, gastos ${brl(r.gastos)}, lucro ${brl(r.lucro)}, vendido ${brl(r.vendas)} em ${r.peds.length} pedidos (${r.nPotes} potes).`, `Mês anterior: recebido ${brl(ant.recebido)}, gastos ${brl(ant.gastos)}, lucro ${brl(ant.lucro)}.`, meta ? `Meta: ${brl(meta.valor)} / ${meta.potes} potes.` : 'Sem meta.', `A receber: ${brl(cobrancas().reduce((s, x) => s + x.s, 0))}.`); break; }
     case 'compras': list('compras').map(normCompra).sort((a, b) => (a.data < b.data ? 1 : -1)).slice(0, 15).forEach(c => L.push(`${c.data} ${c.local || ''}: ${c.itens.map(i => qtdEst(i.qtd, i.unidade) + ' ' + i.produto + ' ' + brl(i.valor)).join('; ')}`)); break;
     case 'fabricacoes': fabsPlanejadas().forEach(f => { const n = necessidades([f]).filter(x => x.falta > 0 || !x.cadastrado); L.push(`${f.data}: ${resumoFab(f)}${n.length ? ' | falta: ' + n.map(x => x.nome + ' ' + (x.item ? qtdEst(x.falta, x.unidade) : '(fora do estoque)')).join('; ') : ' | tem tudo'}`); }); break;
-    case 'clientes': list('clientes').sort(byNome).forEach(c => L.push(`${c.nome}${c.whatsapp ? ' ' + c.whatsapp : ''}`)); break;
+    case 'clientes': if (anon) { L.push(`${list('clientes').length} clientes cadastradas (nomes não são enviados).`); break; } list('clientes').sort(byNome).forEach(c => L.push(`${c.nome}${c.whatsapp ? ' ' + c.whatsapp : ''}`)); break;
     case 'custos': { const m = custosMensais(); L.push(`Custos indiretos por mês: gás ${brl(m.gas)}, energia ${brl(m.energia)}, gasolina ${brl(m.gasolina)}, outros ${brl(m.outros)}, total ${brl(m.total)}. Por pote: ${brl(rateioPote())}.`); break; }
   }
   return L.length ? L.join('\n') : 'Nada cadastrado.';
@@ -368,6 +369,90 @@ async function conversarIA(texto, imagem) {
   }
 }
 
+/* ================= Gemini (Google, faixa gratuita) ================= */
+const G_URL = 'https://generativelanguage.googleapis.com/v1beta';
+const geminiCfg = () => Object.assign({ key: '', model: 'gemini-2.5-flash', ligado: true }, ajustes().gemini || {});
+const geminiAtivo = () => { const g = geminiCfg(); return !!g.key && g.ligado !== false && navigator.onLine !== false; };
+function esquemaGemini(sc) {
+  if (!sc || typeof sc !== 'object') return sc;
+  const o = {};
+  if (sc.type) o.type = String(sc.type).toUpperCase();
+  if (sc.description) o.description = sc.description;
+  if (sc.enum) o.enum = sc.enum;
+  if (sc.properties) { o.properties = {}; Object.keys(sc.properties).forEach(k => { o.properties[k] = esquemaGemini(sc.properties[k]); }); }
+  if (sc.items) o.items = esquemaGemini(sc.items);
+  if (sc.required) o.required = sc.required;
+  return o;
+}
+const G_FERRAMENTAS = () => [{ functionDeclarations: IA_FERRAMENTAS.map(f => ({ name: f.name, description: f.description, parameters: esquemaGemini(f.input_schema) })) }];
+const G_SISTEMA = () => IA_SISTEMA + '\n\nPrivacidade: nos dados que você recebe, as clientes aparecem só com as iniciais. Quando a pessoa disser o nome de uma cliente, use o nome como ela disse.';
+async function escolherModeloGemini(key) {
+  const r = await fetch(`${G_URL}/models?pageSize=200`, { headers: { 'x-goog-api-key': key } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j.error && j.error.message) || 'Não consegui listar os modelos do Gemini.');
+  const ok = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /flash/i.test(m.name) && !/image|tts|audio|live|lite|embed|exp|preview|thinking/i.test(m.name));
+  const ver = n => (n.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1] * 1;
+  ok.sort((x, y) => ver(y.name) - ver(x.name));
+  if (!ok.length) throw new Error('Nenhum modelo Gemini disponível para esta chave.');
+  return ok[0].name.replace(/^models\//, '');
+}
+async function chamarGemini(contents, tentativa = 0) {
+  const g = geminiCfg();
+  const res = await fetch(`${G_URL}/models/${encodeURIComponent(g.model)}:generateContent`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': g.key },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: G_SISTEMA() }] }, contents, tools: G_FERRAMENTAS(), generationConfig: { temperature: 0.3 } })
+  });
+  const j = await res.json().catch(() => ({}));
+  if (res.ok) return j;
+  const msg = (j.error && j.error.message) || '';
+  if ((res.status === 404 || /not found|not supported/i.test(msg)) && tentativa === 0) {
+    const modelo = await escolherModeloGemini(g.key);
+    put('ajustes', Object.assign(ajustes(), { gemini: Object.assign(geminiCfg(), { model: modelo }) }));
+    return chamarGemini(contents, 1);
+  }
+  if (res.status === 429) throw new Error('O limite grátis do Gemini acabou por agora. Tente mais tarde ou use “Copiar para o Claude”.');
+  if (res.status === 400 && /api key/i.test(msg)) throw new Error('A chave do Gemini está errada. Confira em Mais → Assistente.');
+  if (res.status === 403) throw new Error('A chave do Gemini não tem permissão. Crie outra em aistudio.google.com.');
+  throw new Error('Gemini: ' + (msg || 'erro ' + res.status));
+}
+async function conversarGemini(texto, imagem) {
+  const parts = [];
+  if (imagem) parts.push({ inlineData: { mimeType: 'image/jpeg', data: imagem } });
+  parts.push({ text: (iaEstado.gHist.length ? `[Hoje: ${hoje()}] ` : contextoInicial() + '\n') + (texto || 'Registre a compra desta nota fiscal.') });
+  iaEstado.gHist.push({ role: 'user', parts });
+  for (let volta = 0; volta < 8; volta++) {
+    const r = await chamarGemini(iaEstado.gHist);
+    const cand = r.candidates && r.candidates[0];
+    if (!cand || !cand.content || !(cand.content.parts || []).length) {
+      iaEstado.gHist.pop();
+      bolha('ia', cand && /SAFETY|BLOCK|PROHIBITED/.test(cand.finishReason || '') ? 'Não consigo ajudar com esse pedido.' : 'Não recebi resposta do Gemini. Tente de novo.');
+      return;
+    }
+    iaEstado.gHist.push(Object.assign({ role: 'model' }, cand.content));
+    const ps = cand.content.parts;
+    ps.filter(p => p.text && !p.thought && p.text.trim()).forEach(p => bolha('ia', p.text.trim()));
+    const calls = ps.filter(p => p.functionCall).map(p => p.functionCall);
+    if (!calls.length) return;
+    const resp = calls.map(c => ({ c, out: null }));
+    resp.forEach(x => { if (x.c.name === 'consultar') x.out = consultarDados(x.c.args && x.c.args.assunto, true); else if (!ACOES[x.c.name]) x.out = 'Ação desconhecida.'; });
+    const escritas = resp.filter(x => x.out == null);
+    if (escritas.length) {
+      let linhas = null;
+      try { linhas = escritas.flatMap(x => ACOES[x.c.name].descrever(x.c.args || {})); } catch (e) {}
+      if (!linhas) escritas.forEach(x => { x.out = 'Dados incompletos para esta ação. Pergunte o que falta.'; });
+      else {
+        const ok = await confirmar(linhas);
+        escritas.forEach(x => {
+          if (!ok) { x.out = 'A pessoa cancelou esta ação. Não tente de novo sem ela pedir.'; return; }
+          try { x.out = ACOES[x.c.name].executar(x.c.args || {}).join(' '); } catch (e) { x.out = 'Erro ao executar: ' + e.message; }
+        });
+        if (ok) render();
+      }
+    }
+    iaEstado.gHist.push({ role: 'user', parts: resp.map(x => ({ functionResponse: Object.assign(x.c.id ? { id: x.c.id } : {}, { name: x.c.name, response: { resultado: x.out } }) })) });
+  }
+}
+
 /* ================= ponte grátis com o app do Claude (plano Pro) ================= */
 function pedidoLivre(pergunta) {
   const d = new Date();
@@ -448,12 +533,20 @@ async function processar(texto, imagem) {
   bolha('eu', texto || 'Foto da nota fiscal', imagem ? '<span class="anexo">📷 foto anexada</span>' : '');
   iaEstado.ocupado = true; carregando(true);
   try {
-    const local = !imagem && !iaEstado.hist.length ? motorLocal(texto) : null;
-    if (local && (local.acao || !iaDisponivel() || iaEstado.pendente)) {
+    const emConversa = iaEstado.hist.length || iaEstado.gHist.length;
+    const local = !imagem && !emConversa ? motorLocal(texto) : null;
+    if (local && (local.acao || !(iaDisponivel() || geminiAtivo()) || iaEstado.pendente)) {
       if (local.texto) bolha('ia', local.texto);
       if (local.acao) {
         const ok = await confirmar(ACOES[local.acao].descrever(local.args));
         if (ok) { bolha('ia', ACOES[local.acao].executar(local.args).join('\n')); render(); }
+      }
+    } else if (geminiAtivo()) {
+      try { await conversarGemini(texto, imagem); }
+      catch (e) {
+        iaEstado.gHist = [];
+        if (local && local.texto) bolha('ia', local.texto);
+        else oferecerClaude(texto, e.message);
       }
     } else if (iaDisponivel()) {
       try { await conversarIA(texto, imagem); cfg.iaFalhou = 0; cfg.iaOk = true; saveCfg(); }
@@ -473,17 +566,17 @@ async function processar(texto, imagem) {
 }
 function carregando(on) { const b = $('#iaLoad'); if (b) b.hidden = !on; const s = $('#iaEnviar'); if (s) s.disabled = on; }
 function abrirAssistente() {
-  const modoIA = iaDisponivel() && cfg.iaOk;
+  const modoIA = geminiAtivo() || (iaDisponivel() && cfg.iaOk);
   abrirFolha('Assistente', `<div class="ia-wrap">
     <div class="ia-log" id="iaLog">${iaEstado.msgs.length ? iaEstado.msgs.map(htmlBolha).join('') : `<div class="bolha ia">Oi! Pode falar ou escrever. ${modoIA ? 'Posso mexer no app, tirar dúvidas e ler fotos de nota fiscal.' : 'Resolvo aqui mesmo, por exemplo:<br>• ' + EXEMPLOS.slice(0, 5).map(esc).join('<br>• ') + '<br><br>Para dúvidas e pedidos livres, eu preparo a pergunta para o app do Claude, grátis no seu plano.'}</div>`}
       <div class="bolha ia carregando" id="iaLoad" hidden><i></i><i></i><i></i></div></div>
     <div class="ia-barra">
-      ${iaDisponivel() ? `<label class="ia-ic" for="iaFoto" aria-label="Foto da nota fiscal">${I.camera}</label><input type="file" id="iaFoto" accept="image/*" hidden>` : ''}
+      ${geminiAtivo() || iaDisponivel() ? `<label class="ia-ic" for="iaFoto" aria-label="Foto da nota fiscal">${I.camera}</label><input type="file" id="iaFoto" accept="image/*" hidden>` : ''}
       <textarea id="iaTexto" rows="1" placeholder="Fale ou escreva…" enterkeyhint="send"></textarea>
       <button type="button" class="ia-ic mic" id="iaMic" aria-label="Falar">${I.mic}</button>
       <button type="button" class="ia-ic env" id="iaEnviar" aria-label="Enviar">${I.send}</button>
     </div>
-    <div class="ia-rodape"><span>${modoIA ? 'Com inteligência artificial (API paga)' : 'Grátis · comandos no aparelho e perguntas pelo app do Claude'}</span>${iaEstado.msgs.length ? '<button type="button" class="link" id="iaNova">Nova conversa</button>' : ''}</div></div>`, root => {
+    <div class="ia-rodape"><span>${geminiAtivo() ? 'Com Gemini (grátis)' : modoIA ? 'Com inteligência artificial (API paga)' : 'Grátis · comandos no aparelho e perguntas pelo app do Claude'}</span>${iaEstado.msgs.length ? '<button type="button" class="link" id="iaNova">Nova conversa</button>' : ''}</div></div>`, root => {
     root.classList.add('ia-body');
     const ta = $('#iaTexto', root), log = $('#iaLog', root);
     log.scrollTop = log.scrollHeight;
@@ -492,11 +585,11 @@ function abrirAssistente() {
     ta.addEventListener('input', () => { ta.style.height = ''; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; });
     $('#iaEnviar', root).addEventListener('click', enviar);
     $('#iaMic', root).addEventListener('click', () => ouvir(ta, enviar));
-    const nova = $('#iaNova', root); if (nova) nova.addEventListener('click', () => { iaEstado.msgs = []; iaEstado.hist = []; iaEstado.pendente = null; fecharFolha(); abrirAssistente(); });
+    const nova = $('#iaNova', root); if (nova) nova.addEventListener('click', () => { iaEstado.msgs = []; iaEstado.hist = []; iaEstado.gHist = []; iaEstado.pendente = null; fecharFolha(); abrirAssistente(); });
     const foto = $('#iaFoto', root);
     if (foto) foto.addEventListener('change', async e => {
       const f = e.target.files[0]; if (!f) return; foto.value = '';
-      if (!iaDisponivel()) { bolha('ia', 'Para ler a foto de graça: Finanças → Compras → Registrar pela foto da nota. Lá eu preparo o pedido para o app do Claude.'); return; }
+      if (!geminiAtivo() && !iaDisponivel()) { bolha('ia', 'Para ler a foto de graça: Finanças → Compras → Registrar pela foto da nota. Lá eu preparo o pedido para o app do Claude.'); return; }
       try { const b64 = (await lerFotoGrande(f)).split(',')[1]; processar(ta.value, b64); ta.value = ''; } catch (er) { toast('Não foi possível abrir a foto'); }
     });
     log.addEventListener('click', async e => {
@@ -542,8 +635,20 @@ function ouvir(ta, enviar) {
 
 /* ---------- configuração da inteligência artificial ---------- */
 function vIA() {
-  const ok = cfg.iaOk && !cfg.iaOff;
-  const html = `<div class="kpis"><div class="kpi hero"><span class="l">Inteligência artificial</span><span class="n" style="font-size:22px">${!cfg.session ? 'Falta a sincronização' : cfg.iaOff ? 'Desligada' : ok ? 'Ligada' : 'Ainda não configurada'}</span>
+  const ok = cfg.iaOk && !cfg.iaOff, g = geminiCfg();
+  const html = `<div class="kpis"><div class="kpi hero"><span class="l">Gemini (grátis)</span><span class="n" style="font-size:22px">${g.key ? (g.ligado === false ? 'Desligado' : 'Ligado') : 'Ainda não configurado'}</span>
+      <span class="d">${g.key ? 'O assistente entende qualquer pedido, tira dúvidas, lê fotos de nota e muda o app depois que você confirma.' : 'Crie uma chave grátis do Google e cole abaixo.'}</span></div></div>
+    <form class="f" id="fGem">
+      ${fld('g-key', 'Chave do Gemini', `<input id="g-key" name="key" value="${esc(g.key)}" placeholder="Cole aqui a chave (começa com AIza…)" autocapitalize="off" autocorrect="off" spellcheck="false" class="mono">`, 'A chave fica guardada na conta da Bia Gourmet e vale para os dois iPhones.')}
+      ${g.key ? `<label class="check"><input type="checkbox" name="ligado" ${g.ligado === false ? '' : 'checked'}> Usar o Gemini no assistente</label>` : ''}
+      <button class="btn primary block">${I.spark}Salvar e testar</button><p class="hint" id="gRes">${g.key ? 'Modelo: ' + esc(g.model) : ''}</p></form>
+    <section class="sec"><div class="sec-h"><h2>Como criar a chave grátis</h2></div><div class="note"><ol class="steps">
+      <li>Abra <b>aistudio.google.com/apikey</b> no Safari e entre com sua conta Google (o Gmail).</li>
+      <li>Toque em <b>Create API key</b> (Criar chave de API). Se pedir, aceite os termos e crie um projeto.</li>
+      <li>Copie a chave (começa com <b>AIza</b>), cole acima e toque em <b>Salvar e testar</b>.</li></ol></div>
+      <div class="note"><div><b>Grátis:</b> não cadastre cartão no Google. Sem cartão, nada é cobrado; se passar do limite do dia, o Gemini só para até o dia seguinte. <b>Privacidade:</b> o app não envia nomes nem telefones das clientes; na faixa grátis o Google pode usar as conversas para melhorar os produtos dele.</div></div></section>
+    <details class="sec"><summary class="eyebrow">Claude direto no app (pago, opcional)</summary>
+    <div class="kpis"><div class="kpi"><span class="l">Claude pela API</span><span class="n" style="font-size:18px"><div class="kpis"><div class="kpi hero"><span class="l">Inteligência artificial</span>${!cfg.session ? 'Falta a sincronização' : cfg.iaOff ? 'Desligada' : ok ? 'Ligada' : 'Não configurada'}</span>
       <span class="d">${ok ? 'O assistente entende qualquer pedido, tira dúvidas e lê fotos de nota.' : 'Sem ela, o assistente já entende os comandos mais comuns de estoque, sabores e cardápio.'}</span></div></div>
     <div class="note acc"><div><b>Não precisa ligar isto para usar o assistente.</b> Ele já funciona de graça: entende os comandos mais comuns no próprio aparelho e, para o resto, prepara a pergunta para você colar no app do Claude do seu plano Pro. Esta opção abaixo é só para quem quiser a IA direto dentro do app, que é <b>paga à parte</b>.</div></div>
     ${cfg.session ? `<button class="btn primary block" id="iaTestar">${I.spark}Testar conexão</button><p class="hint" id="iaTesteRes"></p>` : '<button class="btn primary block" data-act="ir-sub" data-id="sync">Configurar sincronização primeiro</button>'}
@@ -553,9 +658,22 @@ function vIA() {
       <li>No Supabase, abra <b>Edge Functions → Secrets</b> e crie o segredo <b>ANTHROPIC_API_KEY</b> com essa chave. Ela fica só no servidor, nunca no app.</li>
       <li>Em <b>Edge Functions → Deploy a new function → Via Editor</b>, dê o nome <b>assistente</b>, cole o código do arquivo <b>supabase/functions/assistente/index.ts</b> do GitHub do app e toque em <b>Deploy</b>.</li>
       <li>Volte aqui e toque em <b>Testar conexão</b>.</li></ol></div></section>
-    <div class="note"><div><b>Custo:</b> cada mensagem para a inteligência artificial custa alguns centavos de real, cobrados pela Anthropic nos créditos da sua conta. Fotos de nota custam um pouco mais. Os comandos simples (estoque, cardápio, sabor novo) são resolvidos no próprio aparelho e não custam nada.</div></div>`;
+    <div class="note"><div><b>Custo:</b> cada mensagem custa alguns centavos de real, cobrados pela Anthropic. Não é necessário: o Gemini acima é grátis.</div></div></details>`;
   return {
     title: 'Assistente', back: voltar, html, mount() {
+      $('#fGem').addEventListener('submit', async e => {
+        e.preventDefault();
+        const f = e.target, key = f.key.value.trim(), out = $('#gRes'), bt = f.querySelector('button');
+        if (!key) { put('ajustes', Object.assign(ajustes(), { gemini: Object.assign(geminiCfg(), { key: '' }) })); toast('Chave removida'); render(); return; }
+        put('ajustes', Object.assign(ajustes(), { gemini: Object.assign(geminiCfg(), { key, ligado: f.ligado ? f.ligado.checked : true }) }));
+        bt.disabled = true; out.textContent = 'Testando…';
+        try {
+          const r = await chamarGemini([{ role: 'user', parts: [{ text: 'Responda só: tudo certo' }] }]);
+          const t = ((r.candidates || [])[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join(' ').trim();
+          out.innerHTML = `<span class="up">Funcionando! (${esc(geminiCfg().model)}) Resposta: “${esc(t)}”</span>`;
+        } catch (er) { out.innerHTML = `<span class="down">${esc(er.message)}</span>`; }
+        bt.disabled = false;
+      });
       const lig = $('#iaLigada'); if (lig) lig.addEventListener('change', () => { cfg.iaOff = !lig.checked; saveCfg(); render(); });
       const bt = $('#iaTestar'); if (!bt) return;
       bt.addEventListener('click', async () => {

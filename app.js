@@ -592,7 +592,7 @@ function vMais() {
     ${item('custos', I.financas, 'Gás, luz e gasolina', (() => { const r = rateioPote(); return r ? brl(r) + ' por pote de custos indiretos' : 'Custos indiretos divididos por pote'; })())}
   </div>
   <div class="list">
-    ${item('ia', I.spark, 'Assistente', cfg.iaOk && !cfg.iaOff ? 'IA paga ligada' : 'Grátis: voz e app do Claude · IA paga opcional')}
+    ${item('ia', I.spark, 'Assistente e Gemini', geminiAtivo() ? 'Gemini ligado (grátis)' : 'Ligar o Gemini grátis')}
     ${item('loja', I.store, 'Pedidos pelo link', 'Link para as clientes pedirem sozinhas')}
     ${item('empresa', I.pix, 'Empresa, Pix e mensagens', 'Chave Pix, lembretes e textos de cobrança')}
     ${item('sync', I.hist, 'Sincronização', cfg.session ? 'Conectado como ' + esc(cfg.session.email) : 'Dados só neste aparelho')}
@@ -1915,7 +1915,7 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 60000);
 
 /* ================= início ================= */
-const VERSAO = '4.1.1';
+const VERSAO = '4.2.0';
 function iniciar() {
   montarCasca();
   ui._dia = hoje();
