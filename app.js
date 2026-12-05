@@ -434,18 +434,52 @@ function cardCobranca(x) {
 }
 
 /* ================= Pedidos ================= */
-function vPedidos() {
-  const f = ui.pedFiltro, q = norm(ui.busca);
+/* ----- pedidos por sabor ----- */
+const chaveSabor = i => i.saborId || 'n:' + norm(nomeSabor(i));
+const NOMES_FILTRO = { abertos: 'em aberto', receber: 'a receber', entregues: 'entregues', todos: '' };
+function pedidosDoFiltro(f) {
   let ps = list('pedidos');
   if (f === 'abertos') ps = ps.filter(p => !['entregue', 'cancelado'].includes(p.status));
   if (f === 'receber') ps = ps.filter(p => saldo(p) > 0);
   if (f === 'entregues') ps = ps.filter(p => p.status === 'entregue');
+  return ps;
+}
+/* quantas unidades de cada sabor há nos pedidos (ex.: Abacaxi: 12 em 5 pedidos) */
+function totaisPorSabor(ps) {
+  const t = {};
+  ps.forEach(p => (p.itens || []).filter(i => i.qtd > 0).forEach(i => {
+    const k = chaveSabor(i), x = t[k] || (t[k] = { chave: k, nome: get('sabores', i.saborId)?.nome || nomeSabor(i), qtd: 0, pedidos: new Set() });
+    x.qtd += i.qtd; x.pedidos.add(p.id);
+  }));
+  return Object.values(t).map(x => Object.assign(x, { pedidos: x.pedidos.size })).sort((a, b) => b.qtd - a.qtd || a.nome.localeCompare(b.nome, 'pt-BR'));
+}
+const qtdDoSabor = (p, k) => (p.itens || []).filter(i => chaveSabor(i) === k).reduce((s, i) => s + (i.qtd || 0), 0);
+function escolherSabor() {
+  const f = ui.pedFiltro, tot = totaisPorSabor(pedidosDoFiltro(f));
+  abrirFolha('Ver pedidos de qual sabor?', tot.length ? `<div class="list">
+      <button class="row" data-act="ped-sabor-ok" data-id=""><span class="main"><span class="t">Todos os sabores</span></span>${ui.pedSabor ? '' : '<span class="pill ok">Agora</span>'}</button>
+      ${tot.map(x => `<button class="row" data-act="ped-sabor-ok" data-id="${esc(x.chave)}"><span class="main"><span class="t">${esc(x.nome)}</span><span class="s">${x.pedidos} ${x.pedidos === 1 ? 'pedido' : 'pedidos'}</span></span><span class="end"><b class="num">${fmtQtd(x.qtd, 'unidade')}</b></span></button>`).join('')}</div>
+      <p class="hint">Quantidades dos pedidos ${NOMES_FILTRO[f] || 'de todos os tipos'}. Os mais pedidos aparecem primeiro.</p>`
+    : `<div class="empty"><b>Nenhum pedido ${esc(NOMES_FILTRO[f] || '')}</b></div>`);
+}
+
+function vPedidos() {
+  const f = ui.pedFiltro, q = norm(ui.busca), k = ui.pedSabor;
+  let ps = pedidosDoFiltro(f);
   if (q) ps = ps.filter(p => norm(nomeCliente(p) + ' ' + resumoItens(p)).includes(q));
+  const sab = k ? totaisPorSabor(ps).find(x => x.chave === k) || { chave: k, nome: get('sabores', k)?.nome || 'Sabor', qtd: 0, pedidos: 0 } : null;
+  if (k) ps = ps.filter(p => qtdDoSabor(p, k) > 0);
   ps.sort((a, b) => f === 'abertos' ? ((a.entrega || '') > (b.entrega || '') ? 1 : -1) : ((a.entrega || '') < (b.entrega || '') ? 1 : -1));
   const chips = [['abertos', 'Em aberto'], ['receber', 'A receber'], ['entregues', 'Entregues'], ['todos', 'Todos']];
-  let html = `<div class="chips">${chips.map(([k, n]) => `<button data-act="ped-filtro" data-id="${k}" aria-pressed="${f === k}">${n}</button>`).join('')}</div>
+  let html = `<div class="chips"><button data-act="ped-sabor" aria-pressed="${!!k}">🍰 ${k ? esc(sab.nome) + ' ✕' : 'Sabor'}</button>${chips.map(([c, n]) => `<button data-act="ped-filtro" data-id="${c}" aria-pressed="${f === c}">${n}</button>`).join('')}</div>
     <label class="search">${I.search}<input id="busca" type="search" placeholder="Buscar cliente ou sabor" value="${esc(ui.busca)}" autocomplete="off"></label>`;
-  html += ps.length ? `<div class="list">${ps.map(rowPedido).join('')}</div>`
+  if (sab) {
+    const texto = `${sab.nome}: ${fmtQtd(sab.qtd, 'unidade')} ${NOMES_FILTRO[f] ? '(pedidos ' + NOMES_FILTRO[f] + ')' : ''}\n\n` + ps.map(p => `• ${nomeCliente(p)}: ${fmtQtd(qtdDoSabor(p, k), 'unidade')}${p.entrega ? ' · entrega ' + dataCurta(p.entrega) : ''}`).join('\n');
+    html += `<div class="kpis"><div class="kpi hero"><span class="l">${esc(sab.nome)} · ${esc(NOMES_FILTRO[f] || 'todos os pedidos')}</span><span class="n">${fmtQtd(sab.qtd, 'unidade')} <small>${sab.qtd === 1 ? 'unidade' : 'unidades'}</small></span>
+      <span class="d">${sab.pedidos} ${sab.pedidos === 1 ? 'pedido' : 'pedidos'}${ps[0] && ps[0].entrega && f === 'abertos' ? ' · próxima entrega ' + dataCurta(ps[0].entrega) : ''}</span></div></div>
+      ${ps.length ? `<a class="btn wa block" href="https://wa.me/?text=${encodeURIComponent(texto)}" target="_blank" rel="noopener">${I.wa}Mandar este resumo no WhatsApp</a>` : ''}`;
+  }
+  html += ps.length ? `<div class="list">${ps.map(p => k ? rowPedido(p).replace('<span class="end">', `<span class="end"><b class="num">${fmtQtd(qtdDoSabor(p, k), 'unidade')} un</b>`) : rowPedido(p)).join('')}</div>`
     : `<div class="empty"><b>Nenhum pedido aqui</b><p>${q ? 'Nada encontrado para essa busca.' : 'Toque em “Pedido” para registrar uma encomenda.'}</p></div>`;
   return { title: 'Pedidos', html, fab: ['novo-pedido', 'Pedido', 'Novo pedido'], mount() { ligarBusca('#busca', v => { ui.busca = v; }); } };
 }
@@ -1860,6 +1894,8 @@ document.addEventListener('click', e => {
     case 'mes': ui.mes = mesShift(ui.mes, Number(id)); if (ui.mes > mesAtual()) ui.mes = mesAtual(); render(); break;
     case 'fin-seg': ui.finSeg = id; saveUi(); render(); break;
     case 'ped-filtro': ui.pedFiltro = id; saveUi(); render(); break;
+    case 'ped-sabor': if (ui.pedSabor) { ui.pedSabor = ''; render(); } else escolherSabor(); break;
+    case 'ped-sabor-ok': ui.pedSabor = id; fecharFolha(); render(); break;
     case 'sync-agora': sincronizar(true); break;
     case 'logout': cfg.session = null; cfg.lastPull = null; syncErro = ''; saveCfg(); toast('Você saiu. Os dados continuam neste aparelho.'); render(); break;
     case 'export': exportar(); break;
@@ -1919,7 +1955,7 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 60000);
 
 /* ================= início ================= */
-const VERSAO = '4.3.0';
+const VERSAO = '4.4.0';
 function iniciar() {
   montarCasca();
   ui._dia = hoje();
