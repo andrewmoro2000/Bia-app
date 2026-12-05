@@ -19,11 +19,31 @@ function fatorDireto(de, para) {
   const a = FAM[de], b = FAM[para];
   return a && b && a[0] === b[0] ? a[1] / b[1] : null;
 }
+/* ================= preparo (ex.: abacaxi descascado e cozido) =================
+   Alguns itens são comprados inteiros e usados depois de preparados. A Bia pesa uma vez
+   (ex.: 1 abacaxi com casca e coroa = 1.600 g; descascado e cozido = 900 g) e o app passa
+   a guardar no estoque o peso PRONTO PARA USO. As receitas usam esse peso pronto. */
+const ehPeso = u => !!FAM[unidN(u)] && FAM[unidN(u)][0] === 'm';
+function rendimento(item) {
+  const ps = (item && item.preparo && item.preparo.pesagens || []).slice(0, 5); // as 5 últimas pesagens
+  const un = ps.reduce((t, x) => t + (x.un || 0), 0), bruto = ps.reduce((t, x) => t + (x.bruto || 0), 0), pronto = ps.reduce((t, x) => t + (x.pronto || 0), 0);
+  if (!bruto || !pronto) return null;
+  return { fator: pronto / bruto, porUn: un ? pronto / un : null, brutoPorUn: un ? bruto / un : null, n: ps.length, como: item.preparo.como || 'pronto para uso' };
+}
+/* compra -> estoque: o peso comprado (com casca) vira peso pronto; 1 unidade vira o peso pronto de uma */
+function converterCompra(qtd, de, item) {
+  const r = rendimento(item);
+  if (r && ehPeso(de) && ehPeso(item.unidade)) return qtd * fatorDireto(de, 'g') * r.fator * fatorDireto('g', item.unidade);
+  return converter(qtd, de, item);
+}
+
 /* converte qtd na unidade "de" para a unidade do item de estoque; null se não souber */
 function converter(qtd, de, item) {
   if (!item) return null;
   const alvo = item.unidade;
   const f = fatorDireto(de, alvo); if (f != null) return qtd * f;
+  const rp = unidN(de) === 'un' && ehPeso(alvo) ? rendimento(item) : null; // 1 abacaxi = peso pronto de um
+  if (rp && rp.porUn) return qtd * rp.porUn * fatorDireto('g', alvo);
   for (const c of (item.conv || [])) {
     if (!c.qtd) continue;
     const f1 = fatorDireto(de, c.medida);
@@ -49,7 +69,7 @@ function precoItem(item) {
   const prods = Object.values(historicoProdutos()).filter(p => nomeParecido(p.nome, item.nome));
   let ult = null;
   prods.forEach(p => { const x = p.compras[0]; if (x && (!ult || x.data > ult.data)) ult = x; });
-  if (ult) { const f = converter(1, ult.unidade, item); if (f) return ult.unit / f; }
+  if (ult) { const f = converterCompra(1, ult.unidade, item); if (f) return ult.unit / f; }
   return item.custo || null;
 }
 function ultimaCompraItem(item) {
@@ -150,9 +170,10 @@ function aplicarCompraEstoque(compra, darEntrada) {
       const emb = i.emb && i.emb.qtd > 0 && FAM[i.emb.unidade] && !FAM[unidN(i.unidade)] ? i.emb : null;
       it = put('estoque', { nome: i.produto, unidade: emb ? emb.unidade : unidN(i.unidade) || 'un', qtd: 0, minimo: 0, categoria: compra.categoria === 'Embalagens' ? 'Embalagem' : 'Ingrediente', conv: emb ? [{ medida: unidN(i.unidade), qtd: emb.qtd, unidade: emb.unidade }] : [], movs: [], demo: compra.demo });
     }
-    const q = converter(i.qtd || 0, i.unidade, it);
+    const q = converterCompra(i.qtd || 0, i.unidade, it);
     if (q == null) return;
-    movimentar(it, q, 'Compra ' + (compra.local ? 'no ' + compra.local : '') + ' (' + dataCurta(compra.data) + ')');
+    const r = rendimento(it), pronto = r ? ' · ' + fmtQtd(i.qtd || 0, 'unidade') + ' ' + i.unidade + ' inteiro → ' + r.como : '';
+    movimentar(it, q, 'Compra ' + (compra.local ? 'no ' + compra.local : '') + ' (' + dataCurta(compra.data) + ')' + pronto);
     compra.estoqueAplicado.push({ id: it.id, qtd: arred(q) });
   });
   return compra;
@@ -180,7 +201,7 @@ function vEstoque() {
     const p = precoItem(i), st = statusItem(i);
     return `<button class="row" data-act="edit-estoque" data-id="${i.id}"><span class="ico">${i.categoria === 'Embalagem' ? I.box : I.cart}</span>
       <span class="main"><span class="t">${esc(i.nome)}${i.demo ? '<span class="demo-tag">exemplo</span>' : ''}</span>
-      <span class="s">${i.minimo ? 'Mínimo ' + esc(qtdEst(i.minimo, i.unidade)) : 'Sem mínimo'}</span>${idealChip(i.nome)}</span>
+      <span class="s">${rendimento(i) ? esc(rendimento(i).como) + ' · ' : ''}${i.minimo ? 'Mínimo ' + esc(qtdEst(i.minimo, i.unidade)) : 'Sem mínimo'}</span>${idealChip(i.nome)}</span>
       <span class="end"><span class="v">${esc(qtdEst(i.qtd || 0, i.unidade))}</span>${st.map(([c, t]) => `<span class="pill ${c}">${t}</span>`).join('')}</span></button>`;
   }).join('')}</div>` : `<div class="empty">${I.box}<b>${q || f !== 'todos' ? 'Nada aqui' : 'Estoque vazio'}</b><p>Cadastre os ingredientes e embalagens que vocês têm. Cada compra registrada também entra no estoque sozinha.</p></div>`;
   return { title: 'Estoque', back: voltar, html, fab: ['novo-estoque', 'Item', 'Novo item no estoque'], mount() { ligarBusca('#buscaEst', v => { ui.buscaEst = v; }); } };
@@ -236,13 +257,15 @@ function vListaCompras() {
     // mostra na embalagem do mercado (pote, pacote, embalagem) quando der
     if (l.it) {
       const uc = (l.it.custoRef && l.it.custoRef.por) || (ultimaCompraItem(l.it) || {}).unidade;
-      const fEmb = uc && uc !== l.unidade ? converter(1, uc, l.it) : null, qEst = converter(l.comprar, l.unidade, l.it);
-      if (fEmb && qEst != null && !['g', 'kg', 'ml', 'L'].includes(uc)) { l.precisa = qtdEst(qEst, l.it.unidade); l.comprar = Math.max(1, Math.ceil(qEst / fEmb - 1e-6)); l.unidade = uc; }
+      const rp = rendimento(l.it);
+      const fEmb = uc && (uc !== l.unidade || rp) ? converterCompra(1, uc, l.it) : null, qEst = converter(l.comprar, l.unidade, l.it);
+      if (fEmb && qEst != null && !['g', 'kg', 'ml', 'L'].includes(uc)) { l.precisa = qtdEst(qEst, l.it.unidade) + (rp ? ' ' + rp.como : ''); l.comprar = Math.max(1, Math.ceil(qEst / fEmb - 1e-6)); l.unidade = uc; l.emCompra = true; }
+      else if (fEmb && qEst != null && rp && ehPeso(uc)) { l.precisa = qtdEst(qEst, l.it.unidade) + ' ' + rp.como; l.comprar = arred(qEst / fEmb); l.unidade = uc; l.emCompra = true; }
     }
     const discreta = !['g', 'kg', 'ml', 'L'].includes(l.unidade);
     if (discreta) l.comprar = Math.ceil(l.comprar - 1e-6);
     const pi = precoIdeal(l.nome), u = l.it ? ultimaCompraItem(l.it) : null;
-    const fi = pi && l.it ? converter(1, pi.unidade, l.it) : null, fl = l.it ? converter(l.comprar, l.unidade, l.it) : null;
+    const fi = pi && l.it ? converterCompra(1, pi.unidade, l.it) : null, fl = l.it ? (l.emCompra ? converterCompra : converter)(l.comprar, l.unidade, l.it) : null;
     if (pi && fi && fl != null) l.estimado = Math.round(pi.valor / fi * fl);
     else if (pi && pi.unidade === l.unidade) l.estimado = Math.round(pi.valor * l.comprar);
     else { const p = l.it ? precoItem(l.it) : null; l.estimado = p && fl != null ? Math.round(p * fl) : null; }
@@ -296,6 +319,13 @@ function formEstoque(id, preset = {}) {
       <select name="custoPor" aria-label="Unidade do preço">${opts(UNID_ESTOQUE, it.custoRef ? it.custoRef.por : it.unidade)}</select></div>
       ${orig ? idealChip(orig.nome) : ''}<span class="hint" id="esPrecoHint">${u ? 'Aparece como valor ideal na lista de compras. O custo dos potes usa a última compra.' : 'Ex.: R$ 47,00 por 1 pote. Aparece como valor ideal na lista de compras. Se o pote não é a unidade de controle, adicione a conversão abaixo (1 pote = 750 g).'}</span></div>
     ${u ? `<div class="note"><div>Última compra: <b>${brl(u.unit)}/${esc(u.unidade)}</b> no ${esc(u.local || '—')} (${dataCurta(u.data)})${p ? ` · ${brl(p)} por ${esc(it.unidade)}` : ''}</div></div>` : ''}
+    <details class="fld preparo" ${(it.preparo && (it.preparo.pesagens || []).length) ? 'open' : ''}><summary class="lbl">Preparo antes de usar (descascar, cozinhar…)</summary>
+      <span class="hint">Para itens comprados inteiros e usados depois de preparados. Ex.: pese <b>1 abacaxi com casca e coroa</b> e depois de <b>descascado e cozido</b>. Daí em diante, cada compra entra no estoque já como peso pronto para uso, e as receitas usam esse peso.</span>
+      ${fld('es-como', 'Como fica pronto', inp('es-como', 'prepComo', (it.preparo && it.preparo.como) || '', 'placeholder="Ex.: descascado e cozido" autocomplete="off"'))}
+      <div class="list" id="pesagens"></div>
+      <span class="lbl">Nova pesagem</span>
+      <div class="pesagem-row">${fld('es-pun', 'Quantos', inp('es-pun', 'prepUn', '1', 'inputmode="decimal"'))}${fld('es-pbr', 'Peso inteiro (g)', inp('es-pbr', 'prepBruto', '', 'inputmode="decimal" placeholder="1600"'))}${fld('es-ppr', 'Peso pronto (g)', inp('es-ppr', 'prepPronto', '', 'inputmode="decimal" placeholder="900"'))}</div>
+      <p class="hint" id="prepResumo"></p></details>
     <div class="fld"><span class="lbl">Conversões de medida</span><div class="items" id="convs">${(it.conv || []).map(convRow).join('')}</div>
       <button type="button" class="btn soft" id="addConv">${I.plus}Adicionar conversão</button>
       <span class="hint">Ensine o app a trocar medidas. Ex.: <b>1 xícara = 120 g</b> (farinha), <b>1 lata = 395 g</b>, <b>1 caixa = 12 lata</b>. Gramas, quilos, ml e litros o app já sabe converter.</span></div>
@@ -305,11 +335,23 @@ function formEstoque(id, preset = {}) {
     const f = $('#fEst', root), box = $('#convs', root);
     box.addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b) b.parentElement.remove(); });
     $('#addConv', root).addEventListener('click', () => box.insertAdjacentHTML('beforeend', convRow({ medida: 'xícara', qtd: '', unidade: f.unidade.value === 'kg' ? 'g' : f.unidade.value })));
+    // pesagens do preparo (as 5 últimas contam para a média)
+    let pesagens = ((it.preparo && it.preparo.pesagens) || []).slice();
+    const novaPesagem = () => { const un = parseQtd(f.prepUn.value) || 0, bruto = parseQtd(f.prepBruto.value), pronto = parseQtd(f.prepPronto.value); return bruto > 0 && pronto > 0 ? { d: hoje(), un, bruto, pronto } : null; };
+    const preparoAtual = () => { const n = novaPesagem(), ps = n ? [n].concat(pesagens) : pesagens; return ps.length ? { como: f.prepComo.value.trim() || 'pronto para uso', pesagens: ps.slice(0, 20) } : null; };
+    const mostrarPesagens = () => {
+      $('#pesagens', root).innerHTML = pesagens.map((x, i) => `<div class="row"><span class="main"><span class="t">${dataCurta(x.d)} · ${x.un ? esc(fmtQtd(x.un, 'unidade')) + ' un · ' : ''}${esc(fmtQtd(x.bruto, 'g'))} g → ${esc(fmtQtd(x.pronto, 'g'))} g</span><span class="s">Rendeu ${Math.round(x.pronto / x.bruto * 100)}%${i >= 5 ? ' · antiga, não conta mais' : ''}</span></span><button type="button" class="rm" data-rm-pes="${i}" aria-label="Apagar pesagem">${I.x}</button></div>`).join('');
+      const r = rendimento({ preparo: preparoAtual() });
+      $('#prepResumo', root).innerHTML = r ? `Rende <b>${Math.round(r.fator * 100)}%</b>${r.porUn ? ` · 1 unidade inteira (~${esc(fmtQtd(Math.round(r.brutoPorUn), 'g'))} g) dá <b>~${esc(fmtQtd(Math.round(r.porUn), 'g'))} g</b> ${esc(r.como)}` : ''}${r.n > 1 ? ` · média de ${r.n} pesagens` : ''}` : '';
+    };
+    $('#pesagens', root).addEventListener('click', e => { const b = e.target.closest('[data-rm-pes]'); if (b) { pesagens.splice(Number(b.dataset.rmPes), 1); mostrarPesagens(); } });
+    ['prepUn', 'prepBruto', 'prepPronto', 'prepComo'].forEach(n => f[n].addEventListener('input', mostrarPesagens));
+    mostrarPesagens();
     const lerConv = () => $$('.conv-row', box).map(r => ({ medida: $('[name=cm]', r).value, qtd: parseQtd($('[name=cq]', r).value), unidade: $('[name=cu]', r).value })).filter(c => c.qtd > 0 && c.medida !== c.unidade);
     const precoUn = () => {
       const v = parseMoney(f.custo.value), q = parseQtd(f.custoQtd.value) || 1;
       if (!v) return { ok: true, custo: 0 };
-      const fator = converter(q, f.custoPor.value, { unidade: f.unidade.value, conv: lerConv() });
+      const fator = converterCompra(q, f.custoPor.value, { unidade: f.unidade.value, conv: lerConv(), preparo: preparoAtual() });
       return fator ? { ok: true, custo: v / fator } : { ok: false };
     };
     const dica = () => {
@@ -326,12 +368,20 @@ function formEstoque(id, preset = {}) {
       const nome = f.nome.value.trim(); if (!nome) { toast('Digite o nome do item'); f.nome.focus(); return; }
       const dup = list('estoque').find(x => norm(x.nome) === norm(nome) && (!orig || x.id !== orig.id));
       if (dup) { toast('Já existe “' + dup.nome + '” no estoque'); return; }
-      const qtd = parseQtd(f.qtd.value);
+      let qtd = parseQtd(f.qtd.value);
+      const preparo = preparoAtual();
+      if (preparo && !ehPeso(f.unidade.value)) {
+        // com preparo, o estoque é o peso pronto: quem estava em unidades passa a gramas
+        const r = rendimento({ preparo });
+        const q = converter(qtd, f.unidade.value, { unidade: 'g', conv: lerConv(), preparo }); qtd = q != null ? q : 0;
+        f.unidade.value = 'g';
+        toast('Agora o estoque de ' + nome + ' é controlado em gramas (pronto para uso)');
+      }
       const conv = $$('.conv-row', box).map(r => ({ medida: $('[name=cm]', r).value, qtd: parseQtd($('[name=cq]', r).value), unidade: $('[name=cu]', r).value })).filter(c => c.qtd > 0 && c.medida !== c.unidade);
       const pr = precoUn();
       if (!pr.ok) { toast('Adicione a conversão do ' + f.custoPor.value + ' para calcular o preço'); return; }
       const valorPago = parseMoney(f.custo.value);
-      const rec = Object.assign(orig || { movs: [] }, { nome, categoria: f.categoria.value, unidade: f.unidade.value, minimo: parseQtd(f.minimo.value), validade: f.validade.value || '', custo: pr.custo, custoRef: valorPago ? { valor: valorPago, qtd: parseQtd(f.custoQtd.value) || 1, por: f.custoPor.value } : null, conv });
+      const rec = Object.assign(orig || { movs: [] }, { nome, categoria: f.categoria.value, unidade: f.unidade.value, minimo: parseQtd(f.minimo.value), validade: f.validade.value || '', custo: pr.custo, custoRef: valorPago ? { valor: valorPago, qtd: parseQtd(f.custoQtd.value) || 1, por: f.custoPor.value } : null, conv, preparo });
       const antes = orig ? orig.qtd || 0 : 0;
       if (arred(qtd) !== arred(antes)) rec.movs = [{ d: nowIso(), q: arred(qtd - antes), m: orig ? 'Ajuste manual' : 'Cadastro' }].concat(rec.movs || []).slice(0, 40);
       rec.qtd = arred(qtd);
@@ -541,7 +591,7 @@ function comprasDoItem(nome) {
   const item = itemPorNome(nome), base = item ? item.nome : nome;
   const cs = Object.values(historicoProdutos()).filter(p => nomeParecido(p.nome, base)).flatMap(p => p.compras.map(x => Object.assign({ produto: p.nome }, x)));
   cs.sort((x, y) => (x.data < y.data ? 1 : x.data > y.data ? -1 : 0));
-  if (item) cs.forEach(x => { const f = converter(1, x.unidade, item); x.porEst = f ? x.unit / f : null; });
+  if (item) cs.forEach(x => { const f = converterCompra(1, x.unidade, item); x.porEst = f ? x.unit / f : null; });
   return { item, cs };
 }
 /* menor preço pago nos últimos 6 meses, mostrado na embalagem da última compra */
@@ -555,7 +605,7 @@ function precoIdeal(nome) {
   const recentes = cs.filter(x => diffDias(hoje(), x.data) <= DIAS_IDEAL), base = recentes.length ? recentes : cs;
   const un = cs[0].unidade;
   if (item) {
-    const cands = base.filter(x => x.porEst != null), f = converter(1, un, item);
+    const cands = base.filter(x => x.porEst != null), f = converterCompra(1, un, item);
     if (cands.length && f) {
       const best = cands.reduce((m, x) => x.porEst < m.porEst ? x : m);
       return { valor: Math.round(best.porEst * f), unidade: un, data: best.data, local: best.local, n: cs.length, nome: item.nome };
@@ -580,7 +630,7 @@ function verHistoricoIdeal(nome) {
       ${item ? `<button class="btn block" data-act="edit-estoque" data-id="${item.id}">Mudar valor de referência</button>` : ''}`);
     return;
   }
-  const un = pi.unidade, f = item ? converter(1, un, item) : null;
+  const un = pi.unidade, f = item ? converterCompra(1, un, item) : null;
   const naEmb = x => item && x.porEst != null && f ? Math.round(x.porEst * f) : (x.unidade === un ? x.unit : null);
   const vals = cs.map(naEmb).filter(v => v != null);
   const media = vals.length ? Math.round(vals.reduce((s, v) => s + v, 0) / vals.length) : null;

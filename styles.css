@@ -263,6 +263,9 @@ form.f { display: flex; flex-direction: column; gap: 14px; }
 .fld input:focus, .fld select:focus, .fld textarea:focus, .item-row :is(input, select):focus { border-color: var(--accent); }
 .fld .hint { font-size: 12px; color: var(--muted); }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pesagem-row { display: grid; grid-template-columns: minmax(0, .7fr) repeat(2, minmax(0, 1fr)); gap: 10px; }
+details.preparo > summary { cursor: pointer; }
+details.preparo[open] > summary { margin-bottom: 6px; }
 .money { position: relative; }
 .money::before { content: "R$"; position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 15px; pointer-events: none; }
 .money input { padding-left: 36px; font-variant-numeric: tabular-nums; }

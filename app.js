@@ -1200,7 +1200,7 @@ function formCompra(id, preset) {
       if (it.valor) t += `<span>${brl(precoUnit(it))} por ${esc(it.unidade)}</span>`;
       const pi = it.produto && precoIdeal(it.produto);
       if (pi) {
-        const est0 = itemPorNome(it.produto), fx = est0 ? converter(1, it.unidade, est0) : (it.unidade === pi.unidade ? 1 : null), fi = est0 ? converter(1, pi.unidade, est0) : 1;
+        const est0 = itemPorNome(it.produto), fx = est0 ? converterCompra(1, it.unidade, est0) : (it.unidade === pi.unidade ? 1 : null), fi = est0 ? converterCompra(1, pi.unidade, est0) : 1;
         const meu = it.valor && fx && fi ? Math.round(precoUnit(it) / fx * fi) : null, dif = meu != null ? meu - pi.valor : 0;
         t += `<span><button type="button" class="ideal-chip" data-hist>${I.hist}Ideal ${brl(pi.valor)}/${esc(pi.unidade)}</button>${meu != null ? (dif > 0 ? ` <em class="down">${brl(dif)} acima do ideal</em>` : ' <em class="up">no preço ideal ou abaixo</em>') : ''}</span>`;
       }
@@ -1211,7 +1211,9 @@ function formCompra(id, preset) {
       } else if (it.produto) t += `<span class="muted">Primeira compra deste produto</span>`;
       // tamanho da embalagem: pergunta quando o estoque usa outra medida
       const est = it.produto ? itemPorNome(it.produto) : null, cv = $('.cp-conv', r);
-      const entra = est ? converter(it.qtd, it.unidade, est) : null;
+      const entra = est ? converterCompra(it.qtd, it.unidade, est) : null;
+      const rp = est && entra != null && rendimento(est);
+      if (rp) t += `<span>Entra no estoque: <b>${esc(qtdEst(arred(entra), est.unidade))}</b> de ${esc(est.nome)} ${esc(rp.como)}</span>`;
       if (est && entra == null) {
         const chave = est.id + '|' + it.unidade;
         if (cv.dataset.k !== chave) {
@@ -1917,7 +1919,7 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 60000);
 
 /* ================= início ================= */
-const VERSAO = '4.2.5';
+const VERSAO = '4.3.0';
 function iniciar() {
   montarCasca();
   ui._dia = hoje();
