@@ -392,13 +392,15 @@ function cardMeta(m, r) {
     ${linha('Vendas', r.vendas, meta.valor, brl)}${linha('Potes', r.nPotes, meta.potes, n => Math.round(n) + ' potes')}</section>`;
 }
 
+const totalOnline = o => { const en = (o.itens || [])[0] && o.itens[0]._entrega; return (o.itens || []).reduce((s, i) => s + (i.qtd || 0) * (i.preco || 0), 0) + (en && Number.isFinite(en.taxa) ? en.taxa : 0); };
 function cardOnline(o) {
-  const en = (o.itens || [])[0] && o.itens[0]._entrega;
-  const tot = (o.itens || []).reduce((s, i) => s + (i.qtd || 0) * (i.preco || 0), 0) + (en && Number.isFinite(en.taxa) ? en.taxa : 0);
+  const en = (o.itens || [])[0] && o.itens[0]._entrega, pg = en && en.pagamento;
+  const tot = totalOnline(o);
   return `<div class="card online"><div class="card-top"><span class="main"><span class="t">${esc(o.cliente_nome)}</span><br>
     <span class="s">${esc((o.itens || []).map(i => i.qtd + '× ' + i.nome).join(', '))}</span><br>
     <span class="s">Para ${o.entrega ? dataCurta(o.entrega) + ' · ' + quando(o.entrega) : 'data a combinar'}${o.cliente_whatsapp ? ' · ' + esc(o.cliente_whatsapp) : ''}</span>
-    ${o.obs ? `<br><span class="s">“${esc(o.obs)}”</span>` : ''}</span><span class="v">${brl(tot)}</span></div>
+    ${o.obs ? `<br><span class="s">“${esc(o.obs)}”</span>` : ''}
+    ${pg ? `<br><span class="pill ${pg.quando === 'agora' ? 'warn' : ''}">${pg.quando === 'agora' ? 'Pix antecipado · confira no banco' : 'Paga na entrega · ' + esc(pg.forma)}</span>` : ''}</span><span class="v">${brl(tot)}</span></div>
     <div class="card-actions"><button class="btn primary small" data-act="online-ok" data-id="${o.id}">${I.check}Aceitar pedido</button>
     <button class="btn small" data-act="online-no" data-id="${o.id}">Recusar</button></div></div>`;
 }
@@ -406,11 +408,13 @@ function cardOnline(o) {
 function rowPedido(p) {
   const n = p.entrega ? diffDias(p.entrega, hoje()) : 0;
   const atrasada = !['entregue', 'cancelado'].includes(p.status) && n < 0;
-  return `<button class="row" data-act="edit-pedido" data-id="${p.id}">
+  const doLink = p.origem === 'online';
+  return `<button class="row ped ${doLink ? 'ped-link' : 'ped-nosso'}" data-act="edit-pedido" data-id="${p.id}">
     <span class="avatar">${esc(iniciais(nomeCliente(p)))}</span>
-    <span class="main"><span class="t">${esc(nomeCliente(p))}${p.demo ? '<span class="demo-tag">exemplo</span>' : ''}${p.origem === 'online' ? '<span class="demo-tag on">link</span>' : ''}</span>
+    <span class="main"><span class="t">${esc(nomeCliente(p))}${p.demo ? '<span class="demo-tag">exemplo</span>' : ''}</span>
       <span class="s">${esc(resumoItens(p))}</span>
-      <span class="s" ${atrasada ? 'style="color:var(--bad)"' : ''}>Entrega ${dataCurta(p.entrega)} · ${quando(p.entrega)}</span></span>
+      <span class="s" ${atrasada ? 'style="color:var(--bad)"' : ''}>Entrega ${dataCurta(p.entrega)}${p.horario ? ' · ' + esc(p.horario) : ''} · ${quando(p.entrega)}</span>
+      <span class="origem">${doLink ? '📲 Pedido feito pelo link' : '✍️ Cadastrado por vocês'}</span></span>
     <span class="end"><span class="v">${brl(totalPedido(p))}</span>${statusPill(p)}${pagPill(p)}</span>
   </button>`;
 }
@@ -472,7 +476,9 @@ function vPedidos() {
   if (k) ps = ps.filter(p => qtdDoSabor(p, k) > 0);
   ps.sort((a, b) => f === 'abertos' ? ((a.entrega || '') > (b.entrega || '') ? 1 : -1) : ((a.entrega || '') < (b.entrega || '') ? 1 : -1));
   const chips = [['abertos', 'Em aberto'], ['receber', 'A receber'], ['entregues', 'Entregues'], ['todos', 'Todos']];
-  let html = `<div class="chips"><button data-act="ped-sabor" aria-pressed="${!!k}">🍰 ${k ? esc(sab.nome) + ' ✕' : 'Sabor'}</button>${chips.map(([c, n]) => `<button data-act="ped-filtro" data-id="${c}" aria-pressed="${f === c}">${n}</button>`).join('')}</div>
+  let html = online.length ? `<section class="sec"><div class="sec-h"><h2>🔔 Esperando você aceitar</h2><span class="pill acc">${online.length}</span></div>
+      <div class="stack">${online.map(cardOnline).join('')}</div></section>` : '';
+  html += `<div class="chips"><button data-act="ped-sabor" aria-pressed="${!!k}">🍰 ${k ? esc(sab.nome) + ' ✕' : 'Sabor'}</button>${chips.map(([c, n]) => `<button data-act="ped-filtro" data-id="${c}" aria-pressed="${f === c}">${n}</button>`).join('')}</div>
     <label class="search">${I.search}<input id="busca" type="search" placeholder="Buscar cliente ou sabor" value="${esc(ui.busca)}" autocomplete="off"></label>`;
   if (sab) {
     const texto = `${sab.nome}: ${fmtQtd(sab.qtd, 'unidade')} ${NOMES_FILTRO[f] ? '(pedidos ' + NOMES_FILTRO[f] + ')' : ''}\n\n` + ps.map(p => `• ${nomeCliente(p)}: ${fmtQtd(qtdDoSabor(p, k), 'unidade')}${p.entrega ? ' · entrega ' + dataCurta(p.entrega) : ''}`).join('\n');
@@ -1804,6 +1810,11 @@ async function sincronizar(avisar) {
       online = online.filter(o => !(cfg.onlinePend || []).includes(o.id));
       LS.set(K_ONLINE, online);
       if (online.length !== antes) mudou = true;
+      if (online.length > antes && cfg.avisouOnline !== online[online.length - 1].id) {
+        cfg.avisouOnline = online[online.length - 1].id; saveCfg();
+        try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) { /* sem vibrar */ }
+        setTimeout(() => toast('🔔 Novo pedido pelo link!', ['Ver', () => { ui.tab = 'pedidos'; ui.sub = null; render(); }]), 300);
+      }
       lojaErro = '';
     } catch (e) { lojaErro = e.message; }
   }
@@ -1822,6 +1833,7 @@ async function publicarCardapio() {
   const dados = {
     empresa: a.empresa, whatsapp: a.whatsapp || '', aberta: a.lojaAberta !== false, antecedencia: a.antecedencia ?? 1, recado: a.lojaMsg || '',
     dias: (a.diasEntrega || []).filter(d => d >= hoje()).sort(), entrega: entregaPublica(a.entrega),
+    pix: chavePixFormatada(a) && a.pixNome && a.pixCidade ? { chave: chavePixFormatada(a), nome: a.pixNome, cidade: a.pixCidade } : null,
     sabores: saboresOrdenados().filter(s => s.ativo !== false && !s.demo).map(s => ({ id: s.id, nome: s.nome, preco: s.preco || 0, descricao: s.descricao || '', foto: s.foto || '' })),
     atualizado_em: nowIso()
   };
@@ -1831,7 +1843,57 @@ async function publicarCardapio() {
 async function marcarOnline(id, recusado) {
   await api(`/pedidos_online?id=eq.${encodeURIComponent(id)}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ importado: true, recusado: !!recusado }) });
 }
-async function resolverOnline(id, aceitar) {
+/* Aceitar pedido do link (como no iFood): escolhe o horário da entrega e manda a confirmação no WhatsApp da cliente */
+function formAceitar(id) {
+  const o = online.find(x => x.id === id); if (!o) return;
+  const en = (o.itens || [])[0] && o.itens[0]._entrega, pg = en && en.pagamento, agora = pg && pg.quando === 'agora';
+  const html = `<form class="f" id="fAceitar">
+    <div class="note"><div><b>${esc(o.cliente_nome)}</b> · ${esc((o.itens || []).map(i => i.qtd + '× ' + i.nome).join(', '))}<br>
+      Para ${o.entrega ? dataCurta(o.entrega) : 'data a combinar'} · total ${brl(totalOnline(o))}${en && en.endereco ? '<br>' + esc(en.endereco) : ''}</div></div>
+    <div class="grid2">${fld('ac-de', 'Entrega a partir de', inp('ac-de', 'de', '14:00', 'type="time"'))}${fld('ac-ate', 'Até', inp('ac-ate', 'ate', '17:00', 'type="time"'))}</div>
+    ${agora ? `<label class="check"><input type="checkbox" name="pago"> Já recebi o Pix de ${brl(totalOnline(o))} (confira no banco)</label>` : ''}
+    ${o.cliente_whatsapp ? '<label class="check"><input type="checkbox" name="avisar" checked> Mandar a confirmação no WhatsApp da cliente</label>' : '<p class="hint">A cliente não deixou WhatsApp.</p>'}
+    <div class="form-actions"><button class="btn primary block">${I.check}Aceitar pedido</button></div></form>`;
+  abrirFolha('Aceitar pedido', html, root => {
+    $('#fAceitar', root).addEventListener('submit', async e => {
+      e.preventDefault(); const f = e.target;
+      const horario = f.de.value && f.ate.value ? f.de.value + ' às ' + f.ate.value : f.de.value || '';
+      const avisar = f.avisar && f.avisar.checked, janela = avisar ? window.open('', '_blank') : null; // abre já (o iPhone só deixa abrir logo depois do toque)
+      fecharFolha();
+      const ped = await resolverOnline(id, true, { horario, pago: !!(f.pago && f.pago.checked) });
+      if (avisar && ped) {
+        const url = `https://wa.me/${foneWa(o.cliente_whatsapp)}?text=${encodeURIComponent(mensagemAceite(ped, o))}`;
+        if (janela) janela.location.href = url; else window.open(url, '_blank', 'noopener');
+      } else if (janela) janela.close();
+    });
+  });
+}
+function mensagemAceite(p, o) {
+  const a = ajustes(), en = (o.itens || [])[0] && o.itens[0]._entrega, pg = en && en.pagamento, dt = p.entrega ? new Date(p.entrega + 'T12:00:00') : null;
+  const SEM = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+  const pagoJa = pagosMap()[p.id] > 0;
+  return [`Oi, ${String(o.cliente_nome).split(' ')[0]}! 😊 Seu pedido na ${a.empresa || 'Bia Gourmet'} foi *aceito* ✅`, '',
+    resumoItens(p),
+    dt ? `🛵 Entrega: ${SEM[dt.getDay()]}, ${dataCurta(p.entrega)}${p.horario ? ', das ' + p.horario.replace(' às ', ' às ') : ''}` : '',
+    en && en.endereco ? `📍 ${en.endereco}` : '',
+    `💰 Total: ${brl(totalPedido(p))}${p.taxa ? ' (entrega ' + brl(p.taxa) + ')' : ''}`,
+    pg ? (pg.quando === 'agora' ? (pagoJa ? 'Pix recebido, obrigada! 💖' : 'Assim que o Pix cair, a gente confirma por aqui.') : `Pagamento na entrega (${pg.forma.toLowerCase()}).`) : '',
+    '', 'Obrigada pela preferência! 💖'].filter((x, i, l) => x !== '' || (l[i - 1] !== '' && i > 0)).join('\n');
+}
+function formRecusar(id) {
+  const o = online.find(x => x.id === id); if (!o) return;
+  abrirFolha('Recusar pedido', `<form class="f" id="fRecusar"><p class="sub">O pedido de <b>${esc(o.cliente_nome)}</b> sai da lista.</p>
+    ${o.cliente_whatsapp ? '<label class="check"><input type="checkbox" name="avisar" checked> Avisar a cliente no WhatsApp</label>' : ''}
+    <div class="form-actions"><button class="btn danger block">Recusar pedido</button></div></form>`, root => {
+    $('#fRecusar', root).addEventListener('submit', e => {
+      e.preventDefault(); const avisar = e.target.avisar && e.target.avisar.checked;
+      const msg = `Oi, ${String(o.cliente_nome).split(' ')[0]}! Obrigada pelo pedido 💖 Infelizmente não vamos conseguir atender ${o.entrega ? 'para ' + dataCurta(o.entrega) : 'desta vez'}. Podemos combinar outro dia?`;
+      if (avisar) window.open(`https://wa.me/${foneWa(o.cliente_whatsapp)}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+      fecharFolha(); resolverOnline(id, false);
+    });
+  });
+}
+async function resolverOnline(id, aceitar, extra = {}) {
   const o = online.find(x => x.id === id); if (!o) return;
   let novoPed = null;
   if (aceitar) {
@@ -1842,12 +1904,16 @@ async function resolverOnline(id, aceitar) {
     const itens = (o.itens || []).map(i => { const s = get('sabores', i.saborId); return { saborId: s ? s.id : i.saborId, nome: s ? s.nome : i.nome, qtd: Math.max(1, parseInt(i.qtd, 10) || 1), preco: Number.isFinite(i.preco) ? i.preco : (s ? s.preco : 0), custo: s ? custoPote(s) : 0 }; });
     const en = (o.itens || [])[0] && o.itens[0]._entrega, taxa = en && Number.isFinite(en.taxa) ? Math.min(Math.max(0, Math.round(en.taxa)), 20000) : 0;
     if (en && en.endereco && !cli.endereco) put('clientes', Object.assign(cli, { endereco: String(en.endereco).slice(0, 200) }));
-    novoPed = put('pedidos', { clienteId: cli.id, itens, data: hoje(), entrega: o.entrega || addDias(hoje(), 1), status: 'novo', obs: o.obs || '', origem: 'online', taxa, desconto: 0 });
+    const pg = en && en.pagamento;
+    novoPed = put('pedidos', { clienteId: cli.id, itens, data: hoje(), entrega: o.entrega || addDias(hoje(), 1), horario: extra.horario || '', status: 'novo', obs: o.obs || '', origem: 'online', taxa, desconto: 0,
+      pagamento: pg ? (pg.quando === 'agora' ? 'Pix antecipado' : 'Na entrega · ' + pg.forma) : '' });
+    if (extra.pago) put('receitas', { data: hoje(), valor: totalPedido(novoPed), pedidoId: novoPed.id, forma: 'Pix', categoria: 'Pagamento de pedido' });
   }
   online = online.filter(x => x.id !== id); LS.set(K_ONLINE, online);
   try { await marcarOnline(id, !aceitar); } catch (e) { cfg.onlinePend = (cfg.onlinePend || []).concat(id); saveCfg(); }
   render();
   if (novoPed) toast('Pedido aceito', ['Abrir', () => formPedido(novoPed.id)]); else toast('Pedido recusado');
+  return novoPed;
 }
 
 /* ================= dados de exemplo ================= */
@@ -1972,8 +2038,8 @@ document.addEventListener('click', e => {
     case 'export': exportar(); break;
     case 'demo-load': carregarExemplo(); render(); break;
     case 'demo-clear': apagarExemplo(); render(); break;
-    case 'online-ok': resolverOnline(id, true); break;
-    case 'online-no': resolverOnline(id, false); break;
+    case 'online-ok': formAceitar(id); break;
+    case 'online-no': formRecusar(id); break;
     case 'conf-on': conf.ativo = true; saveConf(); render(); window.scrollTo(0, 0); break;
     case 'conf-off': conf.ativo = false; saveConf(); render(); window.scrollTo(0, 0); break;
     case 'conf-dia': { const s = new Set(conf.dias.filter(d => d !== '0000-00-00')); s.has(id) ? s.delete(id) : s.add(id); conf.dias = Array.from(s).sort(); if (!conf.dias.length) conf.dias = ['0000-00-00']; conf.excl = {}; saveConf(); render(); break; }
@@ -2026,7 +2092,7 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 60000);
 
 /* ================= início ================= */
-const VERSAO = '4.5.0';
+const VERSAO = '4.6.0';
 function iniciar() {
   montarCasca();
   ui._dia = hoje();

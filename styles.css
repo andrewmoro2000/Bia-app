@@ -340,6 +340,10 @@ code, .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size:
 .form-h svg { width: 20px; height: 20px; color: var(--accent); }
 .row .ico { width: 34px; height: 34px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex-shrink: 0; }
 .row .ico svg { width: 19px; height: 19px; }
+.row.ped { border-left: 4px solid var(--cocoa, var(--line)); }
+.row.ped-link { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface)); }
+.row.ped .origem { font-size: 12px; font-weight: 600; color: var(--muted); }
+.row.ped-link .origem { color: var(--accent); }
 .demo-tag.on { color: var(--accent); background: var(--accent-soft); }
 .card.soon { border-left: 4px solid var(--cocoa); }
 .card-top .end { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }

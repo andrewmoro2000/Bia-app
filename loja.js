@@ -15,6 +15,23 @@
   const E = window.BiaEntrega;
   const SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
   const dataBr = d => d.split('-').reverse().join('/');
+  /* ----- Pix copia e cola (o mesmo padrão do app do banco: BR Code do Banco Central) ----- */
+  const emv = (id, v) => { v = String(v); return id + pad(v.length) + v; };
+  function crc16(t) {
+    let c = 0xFFFF;
+    for (let i = 0; i < t.length; i++) { c ^= t.charCodeAt(i) << 8; for (let j = 0; j < 8; j++) c = (c & 0x8000) ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF; }
+    return c.toString(16).toUpperCase().padStart(4, '0');
+  }
+  const limpa = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ]/g, '').trim();
+  function pixCopiaCola(pix, valor, ref) {
+    const p = emv('00', '01') + emv('26', emv('00', 'br.gov.bcb.pix') + emv('01', pix.chave)) + emv('52', '0000') + emv('53', '986') +
+      emv('54', (valor / 100).toFixed(2)) + emv('58', 'BR') + emv('59', limpa(pix.nome).slice(0, 25)) + emv('60', limpa(pix.cidade).slice(0, 15)) +
+      emv('62', emv('05', (limpa(ref).replace(/\s/g, '') || '***').slice(0, 25))) + '6304';
+    return p + crc16(p);
+  }
+  const novoId = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+    : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => (Math.random() * 16 | 0).toString(16));
+
   // taxa de entrega: o cálculo pelo mapa (taxaCheia) e o resultado com o desconto pela quantidade
   let ent = null, calculando = null, timerEnt = null;
 
@@ -75,6 +92,13 @@
           <div class="fld"><label for="c-comp">Complemento ou ponto de referência</label><input id="c-comp" name="comp" placeholder="Opcional" maxlength="80"></div>
           <div class="taxa-box" id="taxaBox" aria-live="polite"><span class="hint">${esc(gratisTxt + qtdTxt)}</span></div>
         </div>
+        <div class="fld"><span class="lbl">Pagamento</span>
+          <div class="pagar">
+            <label class="opcao"><input type="radio" name="quando" value="entrega" checked><span><b>Pagar na entrega</b><small>Pix, dinheiro ou cartão na hora de receber</small></span></label>
+            ${c.pix ? `<label class="opcao"><input type="radio" name="quando" value="agora"><span><b>Pagar agora pelo Pix</b><small>Depois de enviar, aparece o código Pix com o valor certinho</small></span></label>` : ''}
+          </div>
+          <div id="formaBox"><label for="c-forma" class="sub">Como vai pagar na entrega?</label><select id="c-forma" name="forma"><option>Pix</option><option>Dinheiro</option><option>Cartão de crédito</option><option>Cartão de débito</option></select></div>
+        </div>
         <div class="fld"><label for="c-obs">Observações</label><textarea id="c-obs" name="obs" rows="2" maxlength="300" placeholder="Ex.: é presente, horário preferido…"></textarea></div>
       </form>
       ${waLink ? `<p class="sub" style="text-align:center">Dúvidas? <a href="${waLink}" target="_blank" rel="noopener">Fale no WhatsApp</a></p>` : ''}`);
@@ -88,6 +112,7 @@
       card.classList.toggle('on', qtd[id] > 0);
       mostrarTaxa(); total();
     });
+    document.querySelectorAll('input[name="quando"]').forEach(r => r.addEventListener('change', () => { $('#formaBox').hidden = $('#fPedir').quando.value !== 'entrega'; }));
     if ($('#c-modo')) $('#c-modo').addEventListener('change', e => { $('#endBox').hidden = e.target.value !== 'Entrega'; ent = null; mostrarTaxa(); total(); });
     ['#c-rua', '#c-bairro'].forEach(sel => $(sel).addEventListener('input', () => { clearTimeout(timerEnt); ent = null; mostrarTaxa(); total(); timerEnt = setTimeout(calcularEntrega, 1200); }));
     ['#c-rua', '#c-bairro'].forEach(sel => $(sel).addEventListener('change', () => { clearTimeout(timerEnt); calcularEntrega(); }));
@@ -156,27 +181,43 @@
     const t = taxaAtual();
     const endereco = ehEntrega() ? [f.rua.value.trim(), f.bairro.value.trim(), f.comp.value.trim()].filter(Boolean).join(' - ') : '';
     const entTxt = ehEntrega() ? 'Entrega: ' + endereco + (t ? ' · ' + (ent.km ? ent.km.toFixed(1).replace('.', ',') + ' km · ' : '') + 'taxa ' + (t.taxa ? brl(t.taxa) : 'grátis') + (t.desconto && t.taxa ? ' (desconto ' + brl(t.desconto) + ')' : '') : ' · taxa a combinar') : 'Retirada';
-    const obs = [entTxt, f.obs.value.trim()].filter(Boolean).join(' · ');
+    const agora = f.quando.value === 'agora' && cardapio.pix;
+    const pagamento = agora ? { quando: 'agora', forma: 'Pix' } : { quando: 'entrega', forma: f.forma.value };
+    const pagTxt = agora ? 'Pagamento: Pix agora (antecipado)' : 'Pagamento: na entrega, ' + pagamento.forma.toLowerCase();
+    const obs = [entTxt, pagTxt, f.obs.value.trim()].filter(Boolean).join(' · ');
+    const id = novoId();
+    const totalFinal = its.reduce((s2, i) => s2 + i.qtd * i.preco, 0) + (t ? t.taxa : 0);
     // dados da entrega vão junto do 1º item (o app da loja lê e põe a taxa no pedido)
     its[0]._entrega = { modo: ehEntrega() ? 'entrega' : 'retirada', endereco: endereco.slice(0, 200), bairro: ehEntrega() ? f.bairro.value.trim().slice(0, 60) : '',
-      km: ent && ent.km ? Math.round(ent.km * 10) / 10 : null, taxa: t ? t.taxa : null, desconto: t ? t.desconto : 0 };
+      km: ent && ent.km ? Math.round(ent.km * 10) / 10 : null, taxa: t ? t.taxa : null, desconto: t ? t.desconto : 0, pagamento };
     try {
       const r = await fetch(`${cfg.url}/rest/v1/pedidos_online`, {
         method: 'POST', headers: { apikey: cfg.key, Authorization: 'Bearer ' + cfg.key, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-        body: JSON.stringify({ loja, cliente_nome: f.nome.value.trim().slice(0, 80), cliente_whatsapp: f.wa.value.trim().slice(0, 30), itens: its, entrega: data, obs: obs.slice(0, 500) })
+        body: JSON.stringify({ id, loja, cliente_nome: f.nome.value.trim().slice(0, 80), cliente_whatsapp: f.wa.value.trim().slice(0, 30), itens: its, entrega: data, obs: obs.slice(0, 500) })
       });
       if (!r.ok) throw new Error();
     } catch (e) { btn.disabled = false; btn.textContent = 'Enviar pedido'; toast('Não foi possível enviar. Confira a internet e tente de novo.'); return; }
     const wa = soDigitos(cardapio.whatsapp);
     const resumo = its.map(i => i.qtd + '× ' + i.nome).join(', ');
-    const msg = `Oi! Acabei de fazer um pedido pelo link: ${resumo}, para ${dataBr(data)}. Meu nome é ${f.nome.value.trim()}.`;
+    const msg = `Oi! Acabei de fazer um pedido pelo link: ${resumo}, para ${dataBr(data)}. Meu nome é ${f.nome.value.trim()}.` + (agora ? ' Já fiz o Pix de ' + brl(totalFinal) + ', segue o comprovante.' : '');
+    const codigo = agora ? pixCopiaCola(cardapio.pix, totalFinal, 'BIA' + id.replace(/-/g, '').slice(0, 12).toUpperCase()) : '';
     document.querySelector('.barra').remove();
     main.innerHTML = `<div class="loja-h"><img src="icons/logo-240.png" alt="Bia Gourmet" width="240" height="240"></div>
       <div class="ok-box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.5 3 3 6-6.5"/></svg>
-      <h2>Pedido enviado!</h2><p class="sub">${esc(resumo)}<br>A ${esc(cardapio.empresa || 'Bia Gourmet')} vai confirmar pelo WhatsApp.</p>
-      ${wa ? `<a class="btn wa block" href="https://wa.me/${wa.length <= 11 ? '55' + wa : wa}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Avisar no WhatsApp</a>` : ''}
+      <h2>Pedido enviado!</h2><p class="sub">${esc(resumo)}<br>Agora é só esperar: a ${esc(cardapio.empresa || 'Bia Gourmet')} vai aceitar o pedido e confirmar pelo WhatsApp, com o horário da entrega.</p>
+      ${codigo ? `<div class="pix-box"><span class="sub">Valor do Pix</span><b class="pix-valor">${brl(totalFinal)}</b>
+        <p class="sub">Toque em <b>Copiar código Pix</b>, abra o app do seu banco, escolha <b>Pix → Pix copia e cola</b> e cole o código. O valor já vai certinho.</p>
+        <textarea class="pix-codigo" id="pixCodigo" readonly rows="3">${esc(codigo)}</textarea>
+        <button class="btn primary block" id="copiarPix" type="button">Copiar código Pix</button>
+        <p class="sub">Recebedor: ${esc(cardapio.pix.nome)}</p></div>` : ''}
+      ${wa ? `<a class="btn wa block" href="https://wa.me/${wa.length <= 11 ? '55' + wa : wa}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${codigo ? 'Mandar o comprovante no WhatsApp' : 'Avisar no WhatsApp'}</a>` : ''}
       <button class="btn block" onclick="location.reload()">Fazer outro pedido</button></div>`;
     window.scrollTo(0, 0);
+    const bc = $('#copiarPix');
+    if (bc) bc.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(codigo); } catch (e) { const ta = $('#pixCodigo'); ta.select(); document.execCommand('copy'); }
+      bc.textContent = '✓ Código copiado'; toast('Código Pix copiado. Agora cole no app do banco.');
+    });
   }
   carregar();
 })();
