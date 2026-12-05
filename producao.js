@@ -941,3 +941,16 @@ function seedItens44() {
   const aj = ajustes(); put('ajustes', Object.assign(aj, { seeds: Object.assign({}, aj.seeds, { itens44: true }) }));
   cfg.seed44 = true; saveCfg();
 }
+
+/* ================= entregas a cada 15 dias (dez/2026) =================
+   Combinado com a Bia: em dezembro, entregas só nos dias 5, 6 e 7 e 19, 20 e 21;
+   entrega grátis no Vitória Régia e no Vila Verde. Roda uma vez só. */
+function seedEntrega45() {
+  if (window.BIA_DEMO || cfg.seed45 || (ajustes().seeds || {}).entrega45) return;
+  if (cfg.session && !cfg.lastPull) return; // espera a primeira sincronização
+  const aj = ajustes();
+  const dias = (aj.diasEntrega || []).length ? aj.diasEntrega : ['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-19', '2026-12-20', '2026-12-21'];
+  const entrega = Object.assign({ gratis: ['Vitória Régia', 'Vila Verde'] }, aj.entrega);
+  put('ajustes', Object.assign(aj, { diasEntrega: dias, entrega, seeds: Object.assign({}, aj.seeds, { entrega45: true }) }));
+  cfg.seed45 = true; saveCfg();
+}

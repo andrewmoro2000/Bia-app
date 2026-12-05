@@ -37,6 +37,19 @@
 .barra-in small { color: var(--muted); font-size: 12.5px; }
 .barra-in b { font-family: var(--font-display); font-size: 22px; font-variant-numeric: tabular-nums; }
 .barra-in .btn { min-height: 50px; padding: 0 22px; font-size: 16px; border-radius: 14px; }
+.dias { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 8px; }
+.dia { cursor: pointer; }
+.dia span { display: flex; flex-direction: column; align-items: center; padding: 10px 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.dia small { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.dia b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.dia input:checked + span { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--accent-soft, var(--surface)); }
+.dia input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+#endBox { display: flex; flex-direction: column; gap: 14px; }
+.taxa-box { display: flex; flex-direction: column; gap: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+.taxa-box:empty { display: none; }
+.taxa-box .kv { display: flex; justify-content: space-between; gap: 8px; font-size: 15px; }
+.taxa-box .gratis { color: var(--ok, inherit); }
 .ok-box { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 30px 10px; }
 .ok-box svg { width: 56px; height: 56px; color: var(--ok); }
 .ok-box h2 { font-family: var(--font-display); margin: 0; }
@@ -48,6 +61,7 @@
   <div class="loja-h"><img src="icons/logo-240.png" alt="Bia Gourmet" width="240" height="240"><h1>Faça seu pedido</h1><p id="recado">Carregando o cardápio…</p></div>
 </main>
 <div class="toast" id="toast" hidden role="status"></div>
+<script src="entrega.js"></script>
 <script src="loja.js"></script>
 </body>
 </html>

@@ -393,7 +393,8 @@ function cardMeta(m, r) {
 }
 
 function cardOnline(o) {
-  const tot = (o.itens || []).reduce((s, i) => s + (i.qtd || 0) * (i.preco || 0), 0);
+  const en = (o.itens || [])[0] && o.itens[0]._entrega;
+  const tot = (o.itens || []).reduce((s, i) => s + (i.qtd || 0) * (i.preco || 0), 0) + (en && Number.isFinite(en.taxa) ? en.taxa : 0);
   return `<div class="card online"><div class="card-top"><span class="main"><span class="t">${esc(o.cliente_nome)}</span><br>
     <span class="s">${esc((o.itens || []).map(i => i.qtd + '× ' + i.nome).join(', '))}</span><br>
     <span class="s">Para ${o.entrega ? dataCurta(o.entrega) + ' · ' + quando(o.entrega) : 'data a combinar'}${o.cliente_whatsapp ? ' · ' + esc(o.cliente_whatsapp) : ''}</span>
@@ -800,7 +801,7 @@ function vLoja() {
       <button class="btn primary" data-act="ir-sub" data-id="sync">Configurar sincronização</button></div>`
     };
   }
-  const link = linkLoja();
+  const link = linkLoja(), en = BiaEntrega.config(a.entrega);
   const html = `<div class="note acc"><div><b>Como funciona.</b> Você manda o link para as clientes. Elas veem só o cardápio com fotos e preços, escolhem os sabores e a data. O pedido aparece no <b>Início</b> para você aceitar ou recusar. Ninguém de fora vê seus pedidos, clientes ou finanças.</div></div>
     <div class="paybox"><span class="lbl">Link para as clientes</span><div class="copia mono" id="lojaLink">${esc(link)}</div>
       <div class="card-actions"><button class="btn soft small" data-act="copiar" data-id="lojaLink">${I.copy}Copiar link</button>
@@ -808,16 +809,76 @@ function vLoja() {
       <a class="btn small" href="${esc(link)}" target="_blank" rel="noopener">Abrir</a></div></div>
     <form class="f" id="fLoja">
       <label class="check"><input type="checkbox" name="lojaAberta" ${a.lojaAberta !== false ? 'checked' : ''}> Aceitando pedidos pelo link</label>
-      ${fld('l-ant', 'Antecedência mínima para encomendar', sel('l-ant', 'antecedencia', [[0, 'Pode ser para hoje'], [1, '1 dia'], [2, '2 dias'], [3, '3 dias'], [5, '5 dias'], [7, '7 dias']], a.antecedencia ?? 1))}
+      <section class="sec"><div class="sec-h"><h2>Dias de entrega</h2></div>
+        <div class="chips chips-wrap" id="diasEnt"></div>
+        <div class="fld"><div class="linha-campo"><input type="date" id="novoDia" min="${hoje()}" aria-label="Novo dia de entrega"><button type="button" class="btn soft" id="addDia">${I.plus}Adicionar</button></div></div>
+        <span class="hint">Só estes dias aparecem no link para a cliente escolher. Os que já passaram somem sozinhos. Sem nenhum dia, a cliente escolhe qualquer data (respeitando a antecedência abaixo).</span></section>
+      ${fld('l-ant', 'Antecedência mínima (quando não há dias de entrega)', sel('l-ant', 'antecedencia', [[0, 'Pode ser para hoje'], [1, '1 dia'], [2, '2 dias'], [3, '3 dias'], [5, '5 dias'], [7, '7 dias']], a.antecedencia ?? 1))}
+      <section class="sec"><div class="sec-h"><h2>Entrega</h2></div>
+        <div class="fld"><label for="l-saida">Endereço de onde sai a entrega</label><div class="linha-campo"><input id="l-saida" name="saida" value="${esc(en.saida || '')}" placeholder="Rua, número, bairro, cidade" autocomplete="off"><button type="button" class="btn soft" id="localizar">Localizar</button></div>
+          <span class="hint" id="saidaInfo">${en.lat ? '📍 Localizado' + (en.cidade ? ' em ' + esc(en.cidade) : '') + '. Não aparece no link: só serve para medir a distância.' : 'Toque em Localizar. Sem isso, só os bairros grátis têm a taxa calculada; nos outros, a taxa é combinada no WhatsApp.'}</span></div>
+        ${fld('l-gratis', 'Bairros com entrega grátis', `<input id="l-gratis" name="gratis" value="${esc(en.gratis.join(', '))}" placeholder="Separe por vírgula">`, 'Ex.: Vitória Régia, Vila Verde')}
+        <p class="sub">Nos outros bairros, a taxa é calculada como num app de moto: tarifa base + valor por km + valor por minuto, nunca menos que a tarifa mínima.</p>
+        <div class="grid2">${fld('l-base', 'Tarifa base', moneyInp('l-base', 'base', en.base))}${fld('l-km', 'Por km', moneyInp('l-km', 'porKm', en.porKm))}</div>
+        <div class="grid2">${fld('l-min', 'Por minuto', moneyInp('l-min', 'porMin', en.porMin))}${fld('l-minima', 'Tarifa mínima', moneyInp('l-minima', 'minima', en.minima))}</div>
+        <div class="grid2">${fld('l-desc', 'Desconto por bolo a mais', moneyInp('l-desc', 'descontoPorBolo', en.descontoPorBolo), '2 bolos = 1 desconto, 3 bolos = 2…')}${fld('l-gq', 'Entrega grátis a partir de', `<div class="linha-campo"><input id="l-gq" name="gratisAPartir" inputmode="numeric" value="${esc(en.gratisAPartir || '')}" placeholder="0"><span>bolos</span></div>`, '0 = sem entrega grátis por quantidade')}</div>
+        <label class="check"><input type="checkbox" name="retirada" ${en.retirada ? 'checked' : ''}> A cliente também pode escolher retirar</label>
+        <div class="paybox"><span class="lbl">Testar a taxa</span>
+          <div class="grid2">${fld('t-rua', 'Rua e número', inp('t-rua', 'tRua', '', 'autocomplete="off"'))}${fld('t-bairro', 'Bairro', inp('t-bairro', 'tBairro', '', 'autocomplete="off"'))}</div>
+          <div class="fld"><div class="linha-campo"><input id="t-bolos" name="tBolos" inputmode="numeric" value="1" aria-label="Quantidade de bolos"><span>bolos</span><button type="button" class="btn soft" id="testarTaxa">Calcular</button></div></div>
+          <span class="hint" id="testeRes"></span></div></section>
       ${fld('l-msg', 'Recado no topo do cardápio', `<textarea id="l-msg" name="lojaMsg" rows="3" placeholder="Ex.: Entregamos no bairro. Retirada de seg a sáb.">${esc(a.lojaMsg || '')}</textarea>`)}
       <button class="btn primary block">Salvar e atualizar cardápio</button></form>
     <p class="hint">O cardápio mostra os sabores marcados como “no cardápio”, com foto e preço, do mais barato para o mais caro. ${cfg.cardapioPendente ? 'Há mudanças esperando para publicar.' : cfg.cardapioEm ? 'Atualizado em ' + new Date(cfg.cardapioEm).toLocaleString('pt-BR') + '.' : ''}</p>
     ${lojaErro ? `<div class="note"><div><b>Erro no link:</b> ${esc(lojaErro)}</div></div>` : ''}`;
   return {
     title: 'Pedidos pelo link', back: voltar, html, mount() {
-      $('#fLoja').addEventListener('submit', async e => {
+      const f = $('#fLoja');
+      // dias de entrega: lista com ✕ para tirar
+      let dias = (a.diasEntrega || []).filter(d => d >= hoje()).sort();
+      const SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+      const mostrarDias = () => {
+        $('#diasEnt').innerHTML = dias.length ? dias.map(d => `<button type="button" data-rm-dia="${d}" aria-label="Tirar ${dataCurta(d)}">${SEM[new Date(d + 'T12:00:00').getDay()]} ${d.slice(8)}/${d.slice(5, 7)} ✕</button>`).join('')
+          : '<span class="hint">Nenhum dia escolhido.</span>';
+      };
+      mostrarDias();
+      $('#diasEnt').addEventListener('click', e => { const b = e.target.closest('[data-rm-dia]'); if (b) { dias = dias.filter(d => d !== b.dataset.rmDia); mostrarDias(); } });
+      $('#addDia').addEventListener('click', () => {
+        const d = $('#novoDia').value;
+        if (!d || d < hoje()) { toast('Escolha um dia de hoje em diante'); return; }
+        if (!dias.includes(d)) dias = dias.concat(d).sort();
+        $('#novoDia').value = ''; mostrarDias();
+      });
+      // ponto de saída da entrega
+      let saida = { lat: en.lat || null, lon: en.lon || null, cidade: en.cidade || '' };
+      f.saida.addEventListener('input', () => { saida = { lat: null, lon: null, cidade: '' }; $('#saidaInfo').textContent = 'Toque em Localizar para achar o endereço no mapa.'; });
+      $('#localizar').addEventListener('click', async () => {
+        const t = f.saida.value.trim(); if (!t) { toast('Digite o endereço'); f.saida.focus(); return; }
+        $('#saidaInfo').textContent = 'Procurando no mapa…';
+        try {
+          const r = await BiaEntrega.geocodificar(t);
+          if (!r) { $('#saidaInfo').textContent = 'Não achei esse endereço. Tente com rua, número, bairro e cidade.'; return; }
+          saida = { lat: r.lat, lon: r.lon, cidade: r.cidade };
+          $('#saidaInfo').textContent = '📍 Achei: ' + r.nome + '. Confira se está certo.';
+        } catch (e) { $('#saidaInfo').textContent = 'Sem conexão com o mapa agora. Tente de novo.'; }
+      });
+      const lerEntrega = () => ({
+        saida: f.saida.value.trim(), lat: saida.lat, lon: saida.lon, cidade: saida.cidade,
+        gratis: f.gratis.value.split(',').map(x => x.trim()).filter(Boolean),
+        base: parseMoney(f.base.value), porKm: parseMoney(f.porKm.value), porMin: parseMoney(f.porMin.value), minima: parseMoney(f.minima.value),
+        descontoPorBolo: parseMoney(f.descontoPorBolo.value), gratisAPartir: Math.max(0, parseInt(f.gratisAPartir.value, 10) || 0), retirada: f.retirada.checked
+      });
+      $('#testarTaxa').addEventListener('click', async () => {
+        const n = Math.max(1, parseInt(f.tBolos.value, 10) || 1), res = $('#testeRes');
+        if (!f.tBairro.value.trim()) { toast('Digite o bairro'); return; }
+        res.textContent = 'Calculando…';
+        const r = await BiaEntrega.calcular(lerEntrega(), { rua: f.tRua.value.trim(), bairro: f.tBairro.value.trim() }, n);
+        res.innerHTML = r.erro ? esc(r.erro) : r.gratis === 'bairro' ? 'Grátis (bairro com entrega grátis).'
+          : `${r.km.toFixed(1).replace('.', ',')} km · ~${Math.round(r.min)} min · taxa cheia ${brl(r.taxaCheia)}${r.desconto ? ` − ${brl(r.desconto)} de desconto por ${n} bolos` : ''} = <b>${r.taxa ? brl(r.taxa) : 'grátis'}</b>`;
+      });
+      f.addEventListener('submit', async e => {
         e.preventDefault(); const fd = new FormData(e.target);
-        put('ajustes', Object.assign(ajustes(), { lojaAberta: !!fd.get('lojaAberta'), antecedencia: Number(fd.get('antecedencia')), lojaMsg: fd.get('lojaMsg').trim() }));
+        put('ajustes', Object.assign(ajustes(), { lojaAberta: !!fd.get('lojaAberta'), antecedencia: Number(fd.get('antecedencia')), lojaMsg: fd.get('lojaMsg').trim(), diasEntrega: dias, entrega: lerEntrega() }));
         await sincronizar(true); render();
       });
     }
@@ -1730,6 +1791,7 @@ async function sincronizar(avisar) {
     if (!cfg.seed42) { seedItens42(); mudou = true; }
     if (!cfg.seed43) { seedItens43(); mudou = true; }
     if (!cfg.seed44) { seedItens44(); mudou = true; }
+    if (!cfg.seed45) { seedEntrega45(); mudou = true; }
   } catch (e) {
     syncErro = e.message || 'Falha na sincronização';
   }
@@ -1749,10 +1811,17 @@ async function sincronizar(avisar) {
   if (avisar) toast(syncErro || 'Sincronizado');
   if ($('#sheet').hidden && (mudou || (ui.tab === 'mais' && ['sync', 'loja'].includes(ui.sub)))) render(); else atualizarSyncBadge();
 }
+/* regras de entrega que vão para o link (o ponto de saída vai arredondado, ~100 m, e sem o endereço escrito) */
+function entregaPublica(e) {
+  const c = BiaEntrega.config(e), r3 = n => n ? Math.round(n * 1000) / 1000 : null;
+  return { lat: r3(c.lat), lon: r3(c.lon), cidade: c.cidade || '', gratis: c.gratis, base: c.base, porKm: c.porKm, porMin: c.porMin, minima: c.minima,
+    descontoPorBolo: c.descontoPorBolo, gratisAPartir: c.gratisAPartir, retirada: !!c.retirada };
+}
 async function publicarCardapio() {
   const a = ajustes();
   const dados = {
     empresa: a.empresa, whatsapp: a.whatsapp || '', aberta: a.lojaAberta !== false, antecedencia: a.antecedencia ?? 1, recado: a.lojaMsg || '',
+    dias: (a.diasEntrega || []).filter(d => d >= hoje()).sort(), entrega: entregaPublica(a.entrega),
     sabores: saboresOrdenados().filter(s => s.ativo !== false && !s.demo).map(s => ({ id: s.id, nome: s.nome, preco: s.preco || 0, descricao: s.descricao || '', foto: s.foto || '' })),
     atualizado_em: nowIso()
   };
@@ -1771,7 +1840,9 @@ async function resolverOnline(id, aceitar) {
     if (!cli) cli = put('clientes', { nome: String(o.cliente_nome).trim(), whatsapp: o.cliente_whatsapp || '' });
     else if (!cli.whatsapp && o.cliente_whatsapp) put('clientes', Object.assign(cli, { whatsapp: o.cliente_whatsapp }));
     const itens = (o.itens || []).map(i => { const s = get('sabores', i.saborId); return { saborId: s ? s.id : i.saborId, nome: s ? s.nome : i.nome, qtd: Math.max(1, parseInt(i.qtd, 10) || 1), preco: Number.isFinite(i.preco) ? i.preco : (s ? s.preco : 0), custo: s ? custoPote(s) : 0 }; });
-    novoPed = put('pedidos', { clienteId: cli.id, itens, data: hoje(), entrega: o.entrega || addDias(hoje(), 1), status: 'novo', obs: o.obs || '', origem: 'online', taxa: 0, desconto: 0 });
+    const en = (o.itens || [])[0] && o.itens[0]._entrega, taxa = en && Number.isFinite(en.taxa) ? Math.min(Math.max(0, Math.round(en.taxa)), 20000) : 0;
+    if (en && en.endereco && !cli.endereco) put('clientes', Object.assign(cli, { endereco: String(en.endereco).slice(0, 200) }));
+    novoPed = put('pedidos', { clienteId: cli.id, itens, data: hoje(), entrega: o.entrega || addDias(hoje(), 1), status: 'novo', obs: o.obs || '', origem: 'online', taxa, desconto: 0 });
   }
   online = online.filter(x => x.id !== id); LS.set(K_ONLINE, online);
   try { await marcarOnline(id, !aceitar); } catch (e) { cfg.onlinePend = (cfg.onlinePend || []).concat(id); saveCfg(); }
@@ -1955,12 +2026,12 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 60000);
 
 /* ================= início ================= */
-const VERSAO = '4.4.0';
+const VERSAO = '4.5.0';
 function iniciar() {
   montarCasca();
   ui._dia = hoje();
   if (window.BIA_DEMO && !list('pedidos').length && !list('sabores').length) carregarExemplo();
-  if (!cfg.session) { seedFabricacao512(); seedItens41(); seedItens42(); seedItens43(); seedItens44(); }
+  if (!cfg.session) { seedFabricacao512(); seedItens41(); seedItens42(); seedItens43(); seedItens44(); seedEntrega45(); }
   render();
   if (conf.guia) manterTelaAcesa(true);
   if (cfg.session) sincronizar();

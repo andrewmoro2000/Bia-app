@@ -263,6 +263,9 @@ form.f { display: flex; flex-direction: column; gap: 14px; }
 .fld input:focus, .fld select:focus, .fld textarea:focus, .item-row :is(input, select):focus { border-color: var(--accent); }
 .fld .hint { font-size: 12px; color: var(--muted); }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.linha-campo { display: flex; align-items: center; gap: 8px; }
+.linha-campo input { flex: 1; min-width: 0; }
+.linha-campo .btn, .linha-campo span { flex: none; }
 .pesagem-row { display: grid; grid-template-columns: minmax(0, .7fr) repeat(2, minmax(0, 1fr)); gap: 10px; }
 details.preparo > summary { cursor: pointer; }
 details.preparo[open] > summary { margin-bottom: 6px; }
