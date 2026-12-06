@@ -368,6 +368,9 @@ function vInicio() {
       <div class="kpi"><span class="l">Gastos</span><span class="n">${brlCurto(r.gastos)}</span></div>
       <div class="kpi"><span class="l">Lucro</span><span class="n ${r.lucro < 0 ? 'down' : ''}">${brlCurto(r.lucro)}</span></div>
       <div class="kpi"><span class="l">Potes vendidos</span><span class="n">${r.nPotes}</span></div>
+      ${(() => { const ab = cobrancas(), tot = ab.reduce((t, x) => t + x.s, 0); // tudo que ainda falta receber (de qualquer mês)
+        return `<button class="kpi kpi-largo" data-act="tab" data-id="cobrar"><span class="l">Falta receber</span><span class="n">${brlCurto(tot)}</span>
+          <span class="l">${ab.length ? ab.length + (ab.length === 1 ? ' pedido em aberto' : ' pedidos em aberto') + ' · ver cobranças ›' : 'Tudo recebido 🎉'}</span></button>`; })()}
     </div></section>`;
   return { title: a.empresa || 'Bia Gourmet', logo: true, html, fab: ['novo-pedido', 'Pedido', 'Novo pedido'] };
 }
@@ -2092,7 +2095,7 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 60000);
 
 /* ================= início ================= */
-const VERSAO = '4.6.0';
+const VERSAO = '4.6.1';
 function iniciar() {
   montarCasca();
   ui._dia = hoje();
