@@ -177,10 +177,20 @@ const pagosMap = () => {
 };
 const subtotal = p => (p.itens || []).reduce((s, i) => s + (i.qtd || 0) * (i.preco || 0), 0);
 const pago = p => pagosMap()[p.id] || 0;
-/* 🎁 presente: a venda continua registrada, mas o que faltava pagar vira zero
-   (se a pessoa já tinha pago uma parte, o total fica sendo só o que ela pagou) */
+/* 🎁 presente: a venda continua registrada, mas sem cobrar.
+   - Pedido inteiro (p.presente): o que faltava pagar vira zero (se já pagou uma parte, o total fica sendo o que pagou).
+   - Só uma parte: cada item guarda quantos bolos são presente (i.presente) e p.presenteTaxa diz se a entrega também é. */
 const totalCheio = p => Math.max(0, subtotal(p) + (p.taxa || 0) - (p.desconto || 0));
-const totalPedido = p => p.presente ? Math.min(totalCheio(p), pago(p)) : totalCheio(p);
+const bolosPresente = p => (p.itens || []).reduce((s, i) => s + Math.min(i.qtd || 0, i.presente || 0), 0);
+const valorPresenteParcial = p => (p.itens || []).reduce((s, i) => s + Math.min(i.qtd || 0, i.presente || 0) * (i.preco || 0), 0) + (p.presenteTaxa ? (p.taxa || 0) : 0);
+const temPresente = p => !!p.presente || valorPresenteParcial(p) > 0 || bolosPresente(p) > 0;
+const totalPedido = p => p.presente ? Math.min(totalCheio(p), pago(p)) : Math.max(0, totalCheio(p) - valorPresenteParcial(p));
+function textoPresente(p) {
+  if (p.presente) return 'pedido inteiro';
+  const its = (p.itens || []).filter(i => i.presente > 0).map(i => Math.min(i.qtd, i.presente) + '× ' + nomeSabor(i));
+  if (p.presenteTaxa && p.taxa) its.push('entrega');
+  return its.join(', ');
+}
 const saldo = p => p.status === 'cancelado' ? 0 : Math.max(0, totalPedido(p) - pago(p));
 const potes = p => (p.itens || []).reduce((s, i) => s + (i.qtd || 0), 0);
 const custoPedido = p => (p.itens || []).reduce((s, i) => {
@@ -196,6 +206,7 @@ function resumoItens(p) {
 function pagPill(p) {
   if (p.status === 'cancelado') return '<span class="pill">Cancelado</span>';
   if (p.presente) return '<span class="pill ok">🎁 Presente</span>';
+  if (temPresente(p) && !totalPedido(p)) return '<span class="pill ok">🎁 Presente</span>';
   const t = totalPedido(p), pg = pago(p);
   if (t > 0 && pg >= t) return '<span class="pill ok">Pago</span>';
   const v = vencimento(p), n = v ? diffDias(v, hoje()) : 1;
@@ -1108,7 +1119,7 @@ function formPedido(id, preset = {}) {
     if (atual && atual.ativo === false) lst.push(atual);
     return lst.map(s => `<option value="${s.id}" ${s.id === sid ? 'selected' : ''}>${esc(s.nome)} — ${brl(s.preco)}</option>`).join('');
   };
-  const itemRow = it => `<div class="item-row">
+  const itemRow = it => `<div class="item-row" data-presente="${it.presente || 0}">
       <select name="saborId" aria-label="Sabor">${optSabores(it.saborId)}</select>
       <button type="button" class="rm" data-rm aria-label="Remover sabor">${I.x}</button>
       <div class="sub">
@@ -1153,7 +1164,7 @@ function formPedido(id, preset = {}) {
         <button type="button" class="btn wa small" data-act="wa" data-id="${orig.id}">${I.wa}Cobrar</button>
         <button type="button" class="btn small" data-act="pix" data-id="${orig.id}">${I.pix}Pix</button>
         <button type="button" class="btn small" data-act="presente" data-id="${orig.id}">🎁 Presente</button></div>` : ''}
-      ${orig.presente ? `<div class="kv"><span>🎁 Presente: valor cheio era ${brl(totalCheio(orig))}</span><button type="button" class="link" data-act="desfazer-presente" data-id="${orig.id}">Desfazer</button></div>` : ''}
+      ${temPresente(orig) ? `<div class="kv"><span>🎁 Presente: ${esc(textoPresente(orig))} (valor cheio ${brl(totalCheio(orig))})</span><button type="button" class="link" data-act="desfazer-presente" data-id="${orig.id}">Desfazer</button></div>` : ''}
     </div>` : ''}
     <div class="form-actions"><button class="btn primary block">${orig ? 'Salvar alterações' : 'Salvar pedido'}</button>${orig ? btnExcluir() : ''}</div>
   </form>`;
@@ -1181,14 +1192,17 @@ function formPedido(id, preset = {}) {
     if (!orig && !cli0) setTimeout(() => nomeIn.focus(), 250);
     const lerItens = () => itens ? $$('.item-row', itens).map(r => {
       const s = get('sabores', $('[name=saborId]', r).value);
-      return { saborId: s?.id, nome: s?.nome, qtd: Math.max(0, parseInt($('[name=qtd]', r).value, 10) || 0), preco: parseMoney($('[name=preco]', r).value), custo: custoPote(s) };
+      const qtd = Math.max(0, parseInt($('[name=qtd]', r).value, 10) || 0), pres = Math.min(qtd, Number(r.dataset.presente) || 0);
+      return Object.assign({ saborId: s?.id, nome: s?.nome, qtd, preco: parseMoney($('[name=preco]', r).value), custo: custoPote(s) }, pres ? { presente: pres } : {});
     }) : [];
     const recalc = () => {
       const its = lerItens();
       if (itens) $$('.item-row', itens).forEach((r, i) => { $('.item-sum', r).textContent = '= ' + brl(its[i].qtd * its[i].preco); });
       const t = Math.max(0, its.reduce((s, i) => s + i.qtd * i.preco, 0) + parseMoney(f.taxa.value) - parseMoney(f.desconto.value));
-      const pres = (orig && orig.presente) || (f.presente && f.presente.checked); // 🎁 mostra o valor cheio riscado e o que vale
-      const v = pres ? Math.min(t, orig ? pago(orig) : 0) : t;
+      const inteiro = (orig && orig.presente) || (f.presente && f.presente.checked); // 🎁 mostra o valor cheio riscado e o que vale
+      const parcial = !inteiro && orig ? its.reduce((s, i) => s + (i.presente || 0) * i.preco, 0) + (orig.presenteTaxa ? parseMoney(f.taxa.value) : 0) : 0;
+      const pres = inteiro || parcial > 0;
+      const v = inteiro ? Math.min(t, orig ? pago(orig) : 0) : Math.max(0, t - parcial);
       $('#pTotal', root).innerHTML = pres ? `<small style="opacity:.7;text-decoration:line-through;font-weight:500">${brl(t)}</small> 🎁 ${brl(v)}` : brl(t);
     };
     if (itens) {
@@ -1250,15 +1264,45 @@ function formPedido(id, preset = {}) {
 function presentear(id) {
   const p = get('pedidos', id); if (!p) return;
   _pagos = null;
-  const falta = saldo(p), jaPagou = pago(p);
+  const its = (p.itens || []).map((i, k) => ({ k, nome: nomeSabor(i), qtd: i.qtd || 0, preco: i.preco || 0, ja: p.presente ? (i.qtd || 0) : Math.min(i.qtd || 0, i.presente || 0) })).filter(i => i.qtd > 0);
+  const linha = i => `<div class="pres-row" data-k="${i.k}"><span><b>${esc(i.nome)}</b><small>${i.qtd} no pedido · ${brl(i.preco)} cada</small></span>
+    <div class="stepper"><button type="button" data-pstep="-1" aria-label="Menos">−</button><input inputmode="numeric" value="${i.ja}" data-max="${i.qtd}" aria-label="Bolos de presente de ${esc(i.nome)}"><button type="button" data-pstep="1" aria-label="Mais">+</button></div></div>`;
   abrirFolha('🎁 Dar de presente', `<form class="f" id="fPres">
-    <p class="sub">O pedido de <b>${esc(nomeCliente(p))}</b> (${esc(resumoItens(p))}) continua registrado como venda, mas sem cobrança.</p>
-    <div class="note"><div>${jaPagou ? `Já pagou ${brl(jaPagou)}. Os ${brl(falta)} que faltavam viram presente.` : `A venda fica com valor de <b>R$ 0,00</b> (era ${brl(falta)}).`}</div></div>
+    <p class="sub">Escolha quantos bolos de cada sabor são presente para <b>${esc(nomeCliente(p))}</b>. A venda continua registrada; só não cobra a parte do presente.</p>
+    <div class="chips"><button type="button" class="chip" id="presTudo">🎁 Tudo</button><button type="button" class="chip" id="presNada">Nada</button></div>
+    <div class="stack">${its.map(linha).join('')}</div>
+    ${p.taxa ? `<label class="check"><input type="checkbox" name="taxa" ${p.presente || p.presenteTaxa ? 'checked' : ''}> A entrega (${brl(p.taxa)}) também é presente</label>` : ''}
+    <div class="totalbox"><span>Fica para pagar</span><b id="presResto"></b></div>
+    <p class="hint" id="presInfo"></p>
     <div class="form-actions"><button class="btn primary block">🎁 Confirmar presente</button></div></form>`, root => {
-    $('#fPres', root).addEventListener('submit', e => {
+    const f = $('#fPres', root), ins = $$('.pres-row input', root);
+    const lim = x => Math.max(0, Math.min(Number(x.dataset.max), parseInt(x.value, 10) || 0));
+    const conta = () => {
+      const val = ins.reduce((s, x, n) => s + lim(x) * its[n].preco, 0) + (f.taxa && f.taxa.checked ? p.taxa : 0);
+      const tudo = ins.every(x => lim(x) === Number(x.dataset.max)) && (!f.taxa || f.taxa.checked);
+      const venda = tudo ? Math.min(totalCheio(p), pago(p)) : Math.max(0, totalCheio(p) - val);
+      $('#presResto', root).textContent = brl(Math.max(0, venda - pago(p)));
+      $('#presInfo', root).textContent = `Presente: ${brl(Math.max(0, totalCheio(p) - venda))}${pago(p) ? ' · já pago: ' + brl(pago(p)) : ''} · a venda fica com ${brl(venda)}.`;
+      return tudo;
+    };
+    root.addEventListener('click', e => {
+      const b = e.target.closest('[data-pstep]'); if (!b) return;
+      const x = b.parentElement.querySelector('input');
+      x.value = Math.max(0, Math.min(Number(x.dataset.max), (parseInt(x.value, 10) || 0) + Number(b.dataset.pstep)));
+      conta();
+    });
+    $('#presTudo', root).addEventListener('click', () => { ins.forEach(x => { x.value = x.dataset.max; }); if (f.taxa) f.taxa.checked = true; conta(); });
+    $('#presNada', root).addEventListener('click', () => { ins.forEach(x => { x.value = 0; }); if (f.taxa) f.taxa.checked = false; conta(); });
+    f.addEventListener('input', conta); conta();
+    f.addEventListener('submit', e => {
       e.preventDefault();
-      p.presente = true; put('pedidos', p); _pagos = null;
-      fecharFolha(); toast('🎁 Presente registrado', ['Desfazer', () => { delete p.presente; put('pedidos', p); _pagos = null; render(); }]); render();
+      const antes = JSON.parse(JSON.stringify(p)), tudo = conta();
+      ins.forEach((x, n) => { const it = p.itens[its[n].k], v = lim(x); if (v && !tudo) it.presente = v; else delete it.presente; });
+      if (tudo) { p.presente = true; delete p.presenteTaxa; } else { delete p.presente; if (f.taxa && f.taxa.checked) p.presenteTaxa = true; else delete p.presenteTaxa; }
+      put('pedidos', p); _pagos = null; fecharFolha();
+      const voltar = () => { delete p.presente; delete p.presenteTaxa; put('pedidos', Object.assign(p, antes)); _pagos = null; render(); };
+      toast(temPresente(p) ? '🎁 Presente registrado' : 'Sem presente neste pedido', ['Desfazer', voltar]);
+      render();
     });
   });
 }
@@ -2048,7 +2092,7 @@ document.addEventListener('click', e => {
     case 'edit-pedido': depois(() => formPedido(id)); break;
     case 'receber': { const p = P(); depois(() => formReceita(null, { pedidoId: id, valor: p ? saldo(p) : 0, categoria: 'Pagamento de pedido' })); break; }
     case 'presente': depois(() => presentear(id)); break;
-    case 'desfazer-presente': { const p = P(); if (p) { delete p.presente; put('pedidos', p); _pagos = null; fecharFolha(); toast('Presente desfeito: o pedido voltou a ser cobrado'); render(); } break; }
+    case 'desfazer-presente': { const p = P(); if (p) { delete p.presente; delete p.presenteTaxa; (p.itens || []).forEach(i => { delete i.presente; }); put('pedidos', p); _pagos = null; fecharFolha(); toast('Presente desfeito: o pedido voltou a ser cobrado'); render(); } break; }
     case 'wa': { const p = P(); if (p) abrirWhatsApp(p); break; }
     case 'pix': { const p = P(); if (p) depois(() => mostrarPix(p)); break; }
     case 'lembrete': { const p = P(); if (p) lembreteCalendario(p); break; }
@@ -2132,7 +2176,7 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 60000);
 
 /* ================= início ================= */
-const VERSAO = '4.6.2';
+const VERSAO = '4.6.3';
 function iniciar() {
   montarCasca();
   ui._dia = hoje();

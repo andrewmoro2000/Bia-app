@@ -595,3 +595,9 @@ details.sec[open] summary { margin-bottom: 8px; }
 .conv-row { grid-template-columns: auto minmax(0, 1.3fr) auto minmax(0, .9fr) minmax(0, .9fr) 30px; gap: 5px; padding: 8px; }
 .sheet-body { touch-action: pan-y; }
 .conv-row { grid-template-columns: auto minmax(0, 1.8fr) auto minmax(0, .7fr) minmax(0, .8fr) 28px; }
+
+/* 🎁 escolher os bolos de presente */
+.pres-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+.pres-row > span { display: flex; flex-direction: column; min-width: 0; }
+.pres-row small { color: var(--muted); font-size: 12px; }
+.pres-row .stepper { flex: none; }
